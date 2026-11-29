@@ -21,6 +21,7 @@ sys.path.insert(0, os.path.join(PROJECT_ROOT, "scripts"))
 
 from datasource import build_feed_url_map, resolve_feed_id
 from paths import FRESHRSS_DATA, PUSHED_DIR
+from sources_config import load_config
 
 SOURCES_JSON = os.path.join(PROJECT_ROOT, "config", "sources.json")
 
@@ -187,8 +188,7 @@ def main():
     db.row_factory = sqlite3.Row
     full_map, base_map = build_feed_url_map(db)
 
-    with open(SOURCES_JSON) as f:
-        cfg = json.load(f)
+    cfg = load_config(SOURCES_JSON, subscribed=False)
 
     sources_by_name = {s["name"]: s for s in cfg["sources"] if s.get("type") == "rss"}
     templates = cfg.get("prompt_templates", {})

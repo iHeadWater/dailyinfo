@@ -1,0 +1,23 @@
+{
+  "pack": "ai_news",
+  "level": "general",
+  "disciplines": "all",
+  "provenance": "bulk-migrated from config/sources.json on 2026-11-29; note/verified_at were filled mechanically and still need a human re-verification pass",
+  "sources": [
+    {
+      "name": "latent_space",
+      "display_name": "Latent Space AINews",
+      "category": "ai_news",
+      "enabled": true,
+      "prompt_template": "latent_space_ainews",
+      "use_content": true,
+      "lookback_hours": 48,
+      "max_content_chars": 60000,
+      "freshrss_category": "AI News",
+      "url": "https://latent.space/feed?section=ainews",
+      "type": "rss",
+      "note": "Latent Space AINews",
+      "verified_at": "2026-11-29"
+    }
+  ]
+}

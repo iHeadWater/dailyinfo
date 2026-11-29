@@ -1,0 +1,118 @@
+{
+  "pack": "code",
+  "level": "general",
+  "disciplines": "all",
+  "provenance": "bulk-migrated from config/sources.json on 2026-11-29; note/verified_at were filled mechanically and still need a human re-verification pass",
+  "sources": [
+    {
+      "name": "github_trending",
+      "display_name": "GitHub Trending",
+      "category": "code",
+      "enabled": true,
+      "url": "https://github.com/trending?since=daily",
+      "method": "GET",
+      "headers": {
+        "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36"
+      },
+      "selector": "article.Box-row",
+      "fields": {
+        "name": "h2 a",
+        "description": "p.col-9",
+        "language": "span[itemprop='programmingLanguage']",
+        "stars_today": "span.d-inline-block.float-sm-right"
+      },
+      "max_items": 25,
+      "type": "scrape",
+      "note": "GitHub Trending",
+      "verified_at": "2026-11-29"
+    },
+    {
+      "name": "huggingface_models",
+      "display_name": "HuggingFace Trending Models",
+      "category": "code",
+      "enabled": true,
+      "url": "https://huggingface.co/api/models",
+      "method": "GET",
+      "params": {
+        "sort": "trendingScore",
+        "direction": "-1",
+        "limit": 20
+      },
+      "extract": {
+        "fields": {
+          "name": "id",
+          "task": "pipeline_tag",
+          "likes": "likes",
+          "downloads": "downloads"
+        }
+      },
+      "max_items": 20,
+      "type": "api",
+      "note": "HuggingFace Trending Models",
+      "verified_at": "2026-11-29"
+    },
+    {
+      "name": "huggingface_datasets",
+      "display_name": "HuggingFace Trending Datasets",
+      "category": "code",
+      "enabled": true,
+      "url": "https://huggingface.co/api/datasets",
+      "method": "GET",
+      "params": {
+        "sort": "trendingScore",
+        "direction": "-1",
+        "limit": 10
+      },
+      "extract": {
+        "fields": {
+          "name": "id",
+          "likes": "likes",
+          "downloads": "downloads"
+        }
+      },
+      "max_items": 10,
+      "type": "api",
+      "note": "HuggingFace Trending Datasets",
+      "verified_at": "2026-11-29"
+    },
+    {
+      "name": "huggingface_spaces",
+      "display_name": "HuggingFace Trending Spaces",
+      "category": "code",
+      "enabled": true,
+      "url": "https://huggingface.co/api/spaces",
+      "method": "GET",
+      "params": {
+        "sort": "trendingScore",
+        "direction": "-1",
+        "limit": 10
+      },
+      "extract": {
+        "fields": {
+          "name": "id",
+          "likes": "likes",
+          "sdk": "sdk"
+        }
+      },
+      "max_items": 10,
+      "type": "api",
+      "note": "HuggingFace Trending Spaces",
+      "verified_at": "2026-11-29"
+    },
+    {
+      "name": "ruanyf_weekly",
+      "display_name": "阮一峰科技爱好者周刊",
+      "category": "code",
+      "enabled": true,
+      "prompt_template": "ruanyf_weekly",
+      "use_content": true,
+      "lookback_hours": 168,
+      "max_content_chars": 60000,
+      "title_contains": "科技爱好者周刊",
+      "url": "https://feeds.feedburner.com/ruanyifeng",
+      "type": "rss",
+      "note": "阮一峰科技爱好者周刊",
+      "verified_at": "2026-11-29"
+    }
+  ]
+}

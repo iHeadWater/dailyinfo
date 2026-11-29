@@ -104,12 +104,13 @@ def test_every_source_prompt_template_resolves():
     A ``use_content`` source must name one, and it may only use the
     placeholders the deep-content path substitutes.
     """
-    import json
     import re
     from pathlib import Path
 
+    from sources_config import load_config
+
     cfg_path = Path(__file__).parent.parent / "config" / "sources.json"
-    cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+    cfg = load_config(cfg_path)
 
     templates = set(cfg["prompt_templates"])
     missing = {
@@ -160,11 +161,12 @@ def test_one_line_summary_forbids_title_translation():
 
 def test_issue_sources_are_configured():
     """Sources requested in GitHub issues must land in the live catalog."""
-    import json
     from pathlib import Path
 
+    from sources_config import load_config
+
     cfg_path = Path(__file__).parent.parent / "config" / "sources.json"
-    cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+    cfg = load_config(cfg_path)
     by_name = {source["name"]: source for source in cfg["sources"]}
 
     comms = by_name["comms_earth_env"]

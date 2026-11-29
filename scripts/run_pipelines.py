@@ -61,6 +61,7 @@ from publication.pipeline import (
     structured_entries,
     structured_prompt,
 )
+from sources_config import load_config
 
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CONFIG_DIR = os.path.join(PROJECT_ROOT, "config")
@@ -725,8 +726,7 @@ def _has_real_briefing_today(name: str, category: str) -> bool:
 
 
 def _load_sources() -> tuple[dict, dict, dict]:
-    with open(SOURCES_JSON) as f:
-        cfg = json.load(f)
+    cfg = load_config(SOURCES_JSON)
     return cfg, cfg.get("defaults", {}), cfg.get("prompt_templates", {})
 
 

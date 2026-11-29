@@ -72,6 +72,9 @@ def tmp_data_root(tmp_path, monkeypatch) -> Path:
     monkeypatch.setenv("DAILYINFO_ENV", "dev")
     monkeypatch.setenv("DISCORD_BOT_TOKEN", "test-token")
     monkeypatch.delenv("GLM_API_KEY", raising=False)
+    # A subscription exported in the developer's shell would otherwise narrow
+    # every pack-mode test, or make one raise for a reason it never mentions.
+    monkeypatch.delenv("DAILYINFO_SUBSCRIPTION", raising=False)
     # Point paths.ENV_FILE at a file that does not exist, before anything
     # derives a constant from it: a value in the developer's real .env would
     # otherwise change test outcomes, and the operator who sets one -- the

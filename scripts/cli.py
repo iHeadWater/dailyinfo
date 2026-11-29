@@ -15,7 +15,6 @@ Usage:
 """
 
 import os
-import json
 import subprocess
 import sys
 from datetime import datetime
@@ -40,6 +39,7 @@ from paths import (  # noqa: E402
 )
 
 from clean_cache import clean_stale_cache  # noqa: E402
+from sources_config import load_config  # noqa: E402
 
 SCRIPTS_DIR = Path(__file__).parent.resolve()
 PROJECT_ROOT = SCRIPTS_DIR.parent
@@ -497,10 +497,8 @@ def logs():
 
 
 def _source_url(source_name: str) -> str:
-    """Resolve a configured source URL from config/sources.json."""
-    sources_path = PROJECT_ROOT / "config" / "sources.json"
-    with open(sources_path, encoding="utf-8") as f:
-        cfg = json.load(f)
+    """Resolve a configured source URL from the pack-aware config."""
+    cfg = load_config(PROJECT_ROOT / "config" / "sources.json", subscribed=False)
     for source in cfg.get("sources", []):
         if source.get("name") == source_name:
             return source.get("url", "")
