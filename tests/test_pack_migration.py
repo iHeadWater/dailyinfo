@@ -31,14 +31,22 @@ def _loaded_by_name() -> dict[str, dict]:
     return {source["name"]: source for source in cfg["sources"]}
 
 
+def _migrated_names() -> set[str]:
+    """The 62 sources A moved. Later tasks add sources; those are not A's concern."""
+    return {source["name"] for source in _snapshot()}
+
+
+def _migrated_by_name() -> dict[str, dict]:
+    names = _migrated_names()
+    return {n: s for n, s in _loaded_by_name().items() if n in names}
+
+
 def test_every_pre_split_source_is_still_present():
     expected = {source["name"] for source in _snapshot()}
     actual = set(_loaded_by_name())
 
-    assert actual == expected, {
-        "missing": sorted(expected - actual),
-        "unexpected": sorted(actual - expected),
-    }
+    # Subset: a later task may add sources. Losing one is still a failure.
+    assert expected <= actual, {"missing": sorted(expected - actual)}
 
 
 # category -> (pack id, level, disciplines, expected count)
@@ -70,7 +78,7 @@ def test_each_source_lands_in_the_pack_its_category_maps_to():
 
 def test_pack_sizes_match_the_split():
     counts: dict[str, int] = {}
-    for source in _loaded_by_name().values():
+    for source in _migrated_by_name().values():
         counts[source["pack"]] = counts.get(source["pack"], 0) + 1
 
     assert counts == {pack: n for pack, _, _, n in EXPECTED_PACKS.values()}
@@ -105,13 +113,15 @@ def test_migrated_provenance_is_marked_as_bulk_not_hand_verified():
             bad.append(f"{source['name']}.verified_at: {merged['verified_at']!r}")
     assert bad == [], bad
 
+    migrated_packs = {pack for pack, _, _, _ in EXPECTED_PACKS.values()}
     for path in sorted((REPO_ROOT / "config" / "packs").glob("*.json")):
         payload = json.loads(path.read_text(encoding="utf-8"))
-        assert "bulk-migrated" in payload.get("provenance", ""), path.name
+        if payload.get("pack") in migrated_packs:
+            assert "bulk-migrated" in payload.get("provenance", ""), path.name
 
 
 def test_source_count_is_unchanged():
-    assert len(_loaded_by_name()) == len(_snapshot()) == 62
+    assert len(_migrated_by_name()) == len(_snapshot()) == 62
 
 
 def test_every_original_field_survives_with_the_same_value():
@@ -161,13 +171,12 @@ def test_the_seven_disabled_sources_stay_disabled():
 
 
 def test_category_membership_is_unchanged():
-    loaded = _loaded_by_name()
     expected: dict[str, list[str]] = {}
     for source in _snapshot():
         expected.setdefault(source["category"], []).append(source["name"])
 
     actual: dict[str, list[str]] = {}
-    for name, source in loaded.items():
+    for name, source in _migrated_by_name().items():
         actual.setdefault(source["category"], []).append(name)
 
     assert {k: sorted(v) for k, v in actual.items()} == {
@@ -189,7 +198,10 @@ def test_shared_settings_match_the_pre_split_snapshot():
     cfg = load_config(REPO_ROOT / "config" / "sources.json")
 
     assert cfg["version"] == before["version"]
-    assert cfg["prompt_templates"] == before["prompt_templates"]
+    # Every pre-split template must survive unchanged. A later task may ADD one
+    # (funding_notice), so this is a subset check, not equality.
+    for key, value in before["prompt_templates"].items():
+        assert cfg["prompt_templates"].get(key) == value, key
     assert cfg["discord_channels"] == before["discord_channels"]
     # `source_order` is the one deliberate addition.
     added = set(cfg["defaults"]) - set(before["defaults"])
@@ -231,14 +243,17 @@ def test_catalog_tools_see_every_source_despite_a_subscription(monkeypatch, tmp_
     catalog = {s["name"] for s in load_config(path, subscribed=False)["sources"]}
 
     assert "arxiv_cs_ai" not in collected
-    assert catalog == {s["name"] for s in _snapshot()}
+    assert _migrated_names() <= catalog
 
 
 def test_source_order_matches_the_pre_split_list():
     """Packs load in filename order; the catalog must not be reordered by that."""
     cfg = load_config(REPO_ROOT / "config" / "sources.json")
 
-    assert [s["name"] for s in cfg["sources"]] == [s["name"] for s in _snapshot()]
+    names = _migrated_names()
+    migrated_order = [s["name"] for s in cfg["sources"] if s["name"] in names]
+
+    assert migrated_order == [s["name"] for s in _snapshot()]
 
 
 def test_a_source_absent_from_source_order_is_still_loaded(tmp_path):

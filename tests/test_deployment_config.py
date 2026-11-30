@@ -220,3 +220,61 @@ def test_mcp_stays_read_only(mcp: dict) -> None:
 
     assert service["read_only"] is True
     assert service["user"] == "10001:10001"
+
+
+# ---------------------------------------------------------------------------
+# RSSHub: the fetch backend for gov sources
+# ---------------------------------------------------------------------------
+
+
+def test_rsshub_is_a_long_running_internal_service(production: dict) -> None:
+    rsshub = production["services"]["rsshub"]
+
+    assert rsshub["restart"] == "unless-stopped"
+    # Internal only: FreshRSS reaches it by name over the compose network.
+    assert "ports" not in rsshub
+    assert "profiles" not in rsshub
+
+
+def test_rsshub_image_is_pinned_not_latest(production: dict) -> None:
+    """FreshRSS pins 1.30.4; a floating tag would make gov parsing drift silently."""
+    image = production["services"]["rsshub"]["image"]
+
+    assert "latest" not in image
+    assert ":" in image
+
+
+def test_rsshub_mounts_private_routes_under_app(production: dict) -> None:
+    """Node resolves node_modules upward from the file, so /routes cannot work.
+
+    Verified: mounting at /routes fails with "Cannot find package 'cheerio'".
+    """
+    rsshub = production["services"]["rsshub"]
+    mounts = [v for v in rsshub["volumes"] if isinstance(v, dict)]
+    route_mounts = [v for v in mounts if "user-routes" in str(v.get("target", ""))]
+
+    assert route_mounts, "private routes must be mounted"
+    for mount in route_mounts:
+        assert str(mount["target"]).startswith("/app/"), mount["target"]
+    assert rsshub["environment"]["USER_ROUTES_PATH"] == route_mounts[0]["target"]
+
+
+def test_rsshub_has_a_healthcheck_and_memory_cap(production: dict) -> None:
+    rsshub = production["services"]["rsshub"]
+
+    assert "healthcheck" in rsshub
+    assert rsshub["mem_limit"] == "512m"
+
+
+def test_the_private_route_file_exists_and_declares_a_namespace() -> None:
+    route = REPO_ROOT / "deploy" / "rsshub-routes" / "dailyinfo.mjs"
+    text = route.read_text(encoding="utf-8")
+
+    assert "export const namespace" in text
+    assert "export const routes" in text
+    # `gov` is a built-in namespace; a collision aborts RSSHub at boot.
+    assert route.stem != "gov"
+    # Internal @/ aliases are build-time only and unavailable to a private .mjs.
+    # Check import statements, not prose — the file explains this constraint.
+    imports = [ln for ln in text.splitlines() if ln.strip().startswith("import ")]
+    assert not [ln for ln in imports if "'@/" in ln or '"@/' in ln], imports

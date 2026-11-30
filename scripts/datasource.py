@@ -425,6 +425,26 @@ class RSSDataSource(DataSource):
                 f"{self.name}: max_content_chars must be >= 200, got {raw_cap}"
             )
         self.max_content_chars: int = raw_cap
+        # The deep-content window started as a token fuse for the AINews digest
+        # (one long article a day). A notice column carries 25 short items, so
+        # the count is per-source; the default keeps the digest's behaviour.
+        raw_items = config.get("max_content_items", 3)
+        if isinstance(raw_items, bool) or not isinstance(raw_items, (int, str)):
+            # int() would silently floor 3.7 and turn True into 1.
+            raise ValueError(
+                f"{self.name}: max_content_items must be an integer, got {raw_items!r}"
+            )
+        try:
+            raw_items = int(raw_items)
+        except (TypeError, ValueError, OverflowError):
+            raise ValueError(
+                f"{self.name}: max_content_items must be an integer, got {raw_items!r}"
+            ) from None
+        if raw_items < 1:
+            raise ValueError(
+                f"{self.name}: max_content_items must be >= 1, got {raw_items}"
+            )
+        self.max_content_items: int = raw_items
 
     def fetch(self) -> list[Item]:
         if not self._db:
@@ -453,8 +473,8 @@ class RSSDataSource(DataSource):
         if self.use_content:
             rows = self._db.execute(
                 f"SELECT title, content, link, date, {guid_select} FROM entry "
-                f"{where_sql} ORDER BY date DESC LIMIT 3",
-                where_params,
+                f"{where_sql} ORDER BY date DESC LIMIT ?",
+                [*where_params, self.max_content_items],
             ).fetchall()
             items = []
             for row in rows:
