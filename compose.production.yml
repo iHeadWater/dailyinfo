@@ -8,6 +8,10 @@ services:
       TZ: Asia/Shanghai
       CRON_MIN: "${FRESHRSS_CRON_MIN:-*/15}"
       ENABLE_ACCESS_LOG: "0"
+      # Funding feeds live on the compose network (http://rsshub:1200/...).
+      # FreshRSS 1.30 SSRF guard rejects private hosts unless allowlisted
+      # (SimplePie: "URL is not allowed to be resolved").
+      INTERNAL_HOST_ALLOWLIST: "rsshub:1200"
       # No-op on an already-installed data directory; the account name comes
       # from FRESHRSS_USER in .env (default: collector). Do not also set
       # FRESHRSS_USER on this service: the image entrypoint feeds it to

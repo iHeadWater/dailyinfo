@@ -266,6 +266,37 @@ def test_rsshub_has_a_healthcheck_and_memory_cap(production: dict) -> None:
     assert rsshub["mem_limit"] == "512m"
 
 
+def test_freshrss_allowlists_every_internal_feed_host(production: dict) -> None:
+    """FreshRSS 1.30's SSRF guard rejects private hosts unless allowlisted.
+
+    Funding feeds are served by the compose-network RSSHub (http://rsshub:1200).
+    Without the host:port in ``INTERNAL_HOST_ALLOWLIST`` every fetch fails with
+    "URL is not allowed to be resolved" and the source silently yields zero
+    items (SimplePie never reaches the route). Derived from the source config so
+    moving a feed to another internal host keeps the guard honest.
+    """
+    from urllib.parse import urlparse
+
+    from sources_config import load_config
+
+    internal = set()
+    for source in load_config(subscribed=False)["sources"]:
+        parsed = urlparse(str(source.get("url") or ""))
+        # A single-label host is a compose service name, not a public domain.
+        if parsed.hostname and "." not in parsed.hostname:
+            internal.add(f"{parsed.hostname}:{parsed.port or 80}")
+    assert internal, "expected at least one compose-internal feed source"
+
+    env = production["services"]["freshrss"]["environment"]
+    allowlist = set(str(env.get("INTERNAL_HOST_ALLOWLIST", "")).split())
+    missing = internal - allowlist
+
+    assert not missing, (
+        "FreshRSS INTERNAL_HOST_ALLOWLIST is missing internal feed hosts: "
+        f"{sorted(missing)}"
+    )
+
+
 def test_the_private_route_file_exists_and_declares_a_namespace() -> None:
     route = REPO_ROOT / "deploy" / "rsshub-routes" / "dailyinfo.mjs"
     text = route.read_text(encoding="utf-8")
