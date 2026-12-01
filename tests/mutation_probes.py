@@ -1765,6 +1765,18 @@ PROBES: tuple[Probe, ...] = (
             "::test_a_failure_resets_the_zero_result_streak"
         ),
     ),
+    Probe(
+        # Without CommonMark hard breaks the web renderer folds a notice into
+        # one long line.
+        label="funding notice lines use markdown hard breaks",
+        path="scripts/funding_ledger.py",
+        old='return "  \\n".join(lines)',
+        new='return "\\n".join(lines)',
+        test=(
+            "tests/test_funding_ledger.py"
+            "::test_rendered_notices_keep_their_lines_on_the_web"
+        ),
+    ),
 )
 
 

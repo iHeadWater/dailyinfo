@@ -244,6 +244,18 @@ def test_an_undated_notice_keeps_appearing():
 # ---------------------------------------------------------------------------
 
 
+def test_rendered_notices_keep_their_lines_on_the_web():
+    """CommonMark folds single newlines; the briefing needs hard breaks."""
+    ledger = {_url(): _record(summary="申请人提交材料")}
+
+    lines = render(ledger, TODAY).split("\n")
+
+    title_line = next(line for line in lines if line.startswith("- "))
+    when_line = next(line for line in lines if "截止 2026-11-20" in line)
+    assert title_line.endswith("  ")
+    assert when_line.endswith("  ")
+
+
 def test_render_sorts_by_deadline_ascending():
     # Inserted latest-first on purpose: without a sort the output would be wrong.
     ledger = {

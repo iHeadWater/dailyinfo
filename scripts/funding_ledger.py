@@ -228,10 +228,14 @@ def render_notice_line(url: str, record: dict, today: datetime.date) -> str:
     flag = "⚠ " if left is not None and left <= SOON_DAYS else ""
     tail = f" · {source}" if source else ""
     summary = record.get("summary") or ""
-    body = f"   {when}{tail}"
+    lines = [f"- {flag}[{kind}] {title}", f"   {when}{tail}"]
     if summary:
-        body += f"\n   {summary}"
-    return f"- {flag}[{kind}] {title}\n{body}\n   [原文]({url})"
+        lines.append(f"   {summary}")
+    lines.append(f"   [原文]({url})")
+    # Two trailing spaces are CommonMark hard breaks. Discord keeps the raw
+    # newlines either way; the web renderer would otherwise fold the notice
+    # into one long line.
+    return "  \n".join(lines)
 
 
 def live_records(ledger: dict[str, dict], today: Any) -> list[tuple[str, dict]]:
