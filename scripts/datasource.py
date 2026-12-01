@@ -74,6 +74,51 @@ def strip_html(text: str) -> str:
     return text.strip()
 
 
+DETAIL_USER_AGENT = (
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
+    "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Safari/537.36"
+)
+_DETAIL_BODY_START = re.compile(r"<div[^>]*\bid=[\"']vsb_content[\"'][^>]*>", re.I)
+_DETAIL_BODY_END = re.compile(r"<div[^>]*\bid=[\"']div_vote_id[\"']", re.I)
+_TRUNCATION_MARKER = "\n\n[... content truncated ...]"
+
+
+def fetch_detail_text(url: str, *, max_chars: int = 12000, timeout: int = 20) -> str:
+    """Fetch one notice detail page and return its article body as plain text.
+
+    The site wraps the article in ``#vsb_content``; the surrounding page holds
+    navigation and unrelated links, whose dates would otherwise reach the
+    deadline extractor and look like candidate deadlines.
+    """
+    if not isinstance(url, str) or not url.strip().lower().startswith(
+        ("http://", "https://")
+    ):
+        raise ValueError("detail URL must be an absolute http(s) URL")
+    if isinstance(max_chars, bool) or not isinstance(max_chars, int) or max_chars < 100:
+        raise ValueError("max_chars must be an integer >= 100")
+    resp = requests.get(url, timeout=timeout, headers={"User-Agent": DETAIL_USER_AGENT})
+    resp.encoding = resp.apparent_encoding or "utf-8"
+    resp.raise_for_status()
+    html = resp.text
+    start = _DETAIL_BODY_START.search(html)
+    if start is None:
+        # A whole-page fallback would feed navigation dates to the deadline
+        # extractor, which could then anchor a wrong deadline. Fail closed.
+        raise ValueError("detail page has no #vsb_content article body")
+    end = _DETAIL_BODY_END.search(html, start.end())
+    html = html[start.end() : end.start() if end else len(html)]
+    text = strip_html(html)
+    if len(text) > max_chars:
+        cut = max(
+            text.rfind(" ", 0, max_chars),
+            text.rfind("\n", 0, max_chars),
+            max_chars - 500,
+            max_chars // 2,
+        )
+        text = text[:cut] + _TRUNCATION_MARKER
+    return text
+
+
 def _normalise_filter_text(value: str) -> str:
     """Normalise a title for keyword matching (NFKC, casefold, whitespace)."""
     text = unicodedata.normalize("NFKC", str(value or "")).casefold()

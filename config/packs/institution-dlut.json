@@ -161,7 +161,7 @@
     {
       "name": "dlut_scidep",
       "display_name": "大连理工大学 - 科学技术研究院",
-      "category": "resource",
+      "category": "funding",
       "enabled": true,
       "news_group": "dlut_notices",
       "section": "科研项目申报",
@@ -177,6 +177,7 @@
       "lookback_hours": 720,
       "max_items": 20,
       "type": "scrape",
+      "fetch_detail": true,
       "note": "大连理工大学 - 科学技术研究院",
       "verified_at": "2026-11-29"
     },

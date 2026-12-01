@@ -1534,6 +1534,237 @@ PROBES: tuple[Probe, ...] = (
             "::test_dlut_gs_parses_notices_and_applies_keyword_filter"
         ),
     ),
+    Probe(
+        # Funding must run by default, or the whole feature stays dark.
+        label="pipeline 7 is registered and runs by default",
+        path="scripts/run_pipelines.py",
+        old="    7: run_pipeline_funding,",
+        new="    7: run_pipeline_conference,",
+        test="tests/test_run_pipelines.py::test_pipeline_registry_includes_funding",
+    ),
+    Probe(
+        # Discord is deliberately not a funding sink.
+        label="funding never becomes a Discord push category",
+        path="scripts/push_to_discord.py",
+        old=(
+            'DAILY_CATEGORIES = ["papers", "ai_news", "code", '
+            '"resource", "arxiv", "conference"]'
+        ),
+        new=(
+            'DAILY_CATEGORIES = ["papers", "ai_news", "code", '
+            '"resource", "arxiv", "conference", "funding"]'
+        ),
+        test="tests/test_cli.py::test_funding_is_not_a_discord_push_category",
+    ),
+    Probe(
+        # Without the cap, one permanently unparseable page would be retried
+        # on every run forever.
+        label="failed extractions retry only up to the attempt limit",
+        path="scripts/funding_ledger.py",
+        old='if status == "ok" or attempts >= MAX_EXTRACT_ATTEMPTS:',
+        new='if status == "ok":',
+        test="tests/test_funding_ledger.py::test_retry_stops_after_the_attempt_limit",
+    ),
+    Probe(
+        # Two shared locks would both succeed and the read-modify-write would
+        # interleave.
+        label="the ledger lock is exclusive",
+        path="scripts/funding_ledger.py",
+        old="fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)",
+        new="fcntl.flock(handle.fileno(), fcntl.LOCK_SH | fcntl.LOCK_NB)",
+        test="tests/test_funding_ledger.py::test_the_ledger_lock_blocks_a_second_writer",
+    ),
+    Probe(
+        label="a zero-result streak raises the source-health warning",
+        path="scripts/funding_health.py",
+        old="if isinstance(days, int) and days >= threshold:",
+        new="if False:",
+        test=(
+            "tests/test_funding_health.py"
+            "::test_three_consecutive_zero_days_raise_a_warning"
+        ),
+    ),
+    Probe(
+        # Appending the full render would duplicate every existing notice.
+        label="a same-day rerun appends only new notice lines",
+        path="scripts/funding_pipeline.py",
+        old="if url in wanted",
+        new="if True",
+        test=(
+            "tests/test_funding_pipeline.py"
+            "::test_same_day_rerun_renders_only_the_new_notice_lines"
+        ),
+    ),
+    Probe(
+        label="failed notices are re-queued for extraction",
+        path="scripts/funding_pipeline.py",
+        old='if item["url"] not in ledger or needs_extraction(ledger[item["url"]])',
+        new='if item["url"] not in ledger',
+        test=(
+            "tests/test_funding_pipeline.py"
+            "::test_failed_notices_are_retried_by_the_pipeline"
+        ),
+    ),
+    Probe(
+        label="dlut_scidep is migrated into funding",
+        path="config/packs/institution-dlut.json",
+        old='"category": "funding",',
+        new='"category": "resource",',
+        test="tests/test_pack_migration.py::test_dlut_scidep_moves_into_the_funding_pipeline",
+    ),
+    Probe(
+        label="funding is a canonical category",
+        path="scripts/publication/models.py",
+        old=(
+            'CANONICAL_CATEGORIES = ("papers", "ai_news", "code", '
+            '"resource", "arxiv", "funding")'
+        ),
+        new=(
+            'CANONICAL_CATEGORIES = ("papers", "ai_news", "code", '
+            '"resource", "arxiv")'
+        ),
+        test=(
+            "tests/test_publication.py"
+            "::test_funding_briefing_finalizes_as_a_canonical_category"
+        ),
+    ),
+    Probe(
+        label="the funding MCP tool is generated-mode only",
+        path="scripts/mcp_server.py",
+        old='if queries.visibility == "generated" and queries.funding_dir is not None:',
+        new="if queries.funding_dir is not None:",
+        test=(
+            "tests/test_mcp_server.py"
+            "::test_delivered_mode_does_not_expose_the_funding_tool"
+        ),
+    ),
+    Probe(
+        # The anti-fabrication anchor is what stops an invented date from
+        # becoming a deadline.
+        label="a deadline absent from the body is rejected",
+        path="scripts/funding_notice.py",
+        old="if not isinstance(body, str) or not _date_appears_in_body(deadline, body):",
+        new="if False:",
+        test="tests/test_funding_notice.py::test_a_date_absent_from_the_body_is_rejected",
+    ),
+    Probe(
+        label="a fabricated ISO date in the summary is rejected",
+        path="scripts/funding_notice.py",
+        old="if _valid_date(iso) and not _date_appears_in_body(iso, body):",
+        new="if False:",
+        test=(
+            "tests/test_funding_notice.py"
+            "::test_a_fabricated_iso_date_in_the_summary_is_dropped"
+        ),
+    ),
+    Probe(
+        # Starting over on a corrupt ledger would re-call the model for every
+        # notice and lose first_seen.
+        label="a corrupt ledger fails closed",
+        path="scripts/funding_ledger.py",
+        old='raise LedgerError(f"{target}: cannot read funding ledger: {exc}") from exc',
+        new="return {}",
+        test="tests/test_funding_ledger.py::test_a_corrupt_ledger_raises_naming_the_path",
+    ),
+    Probe(
+        label="a failed retry never erases a known deadline",
+        path="scripts/funding_ledger.py",
+        old='if previous.get("deadline") and not merged.get("deadline"):',
+        new="if False:",
+        test=(
+            "tests/test_funding_ledger.py"
+            "::test_a_failed_extraction_does_not_erase_a_known_deadline"
+        ),
+    ),
+    Probe(
+        label="extraction is capped per run",
+        path="scripts/funding_pipeline.py",
+        old="][:max_extractions]",
+        new="]",
+        test="tests/test_funding_pipeline.py::test_extraction_is_capped_per_run",
+    ),
+    Probe(
+        # mkstemp's 0600 would make the ledger unreadable by the MCP user.
+        label="the funding ledger is group-readable for the MCP",
+        path="scripts/funding_ledger.py",
+        old="os.chmod(temp, 0o640)",
+        new="os.chmod(temp, 0o600)  # mutated",
+        test=(
+            "tests/test_funding_ledger.py"
+            "::test_a_saved_ledger_is_group_readable_for_the_mcp"
+        ),
+    ),
+    Probe(
+        label="repeated fetch failures surface in the briefing",
+        path="scripts/funding_health.py",
+        old="if isinstance(count, int) and count >= threshold:",
+        new="if False:",
+        test=(
+            "tests/test_funding_health.py"
+            "::test_repeated_fetch_failures_raise_a_warning"
+        ),
+    ),
+    Probe(
+        # A whole-page fallback would let navigation dates anchor a deadline.
+        label="detail fetch fails closed without the article container",
+        path="scripts/datasource.py",
+        old="if start is None:",
+        new="if False:",
+        test=(
+            "tests/test_datasource_utils.py"
+            "::test_fetch_detail_text_refuses_a_page_without_the_article_container"
+        ),
+    ),
+    Probe(
+        label="the configured funding prompt template is used",
+        path="scripts/funding_notice.py",
+        old='if isinstance(template, str) and "{content}" in template:',
+        new="if False:",
+        test="tests/test_funding_notice.py::test_a_configured_template_is_used_when_supplied",
+    ),
+    Probe(
+        label="health entries for unsubscribed sources are pruned",
+        path="scripts/run_pipelines.py",
+        old="health = {name: entry for name, entry in health.items() if name in active}",
+        new="health = health",
+        test=(
+            "tests/test_funding_pipeline.py"
+            "::test_run_pipeline_funding_writes_the_briefing_and_a_canonical_run"
+        ),
+    ),
+    Probe(
+        label="a dead FreshRSS database counts as a source failure",
+        path="scripts/run_pipelines.py",
+        old=(
+            "        for source in rss_sources:\n"
+            '            health = record_failure(health, str(source.get("name") or "?"), DATE)'
+        ),
+        new="        for source in rss_sources:\n            health = health",
+        test=(
+            "tests/test_funding_pipeline.py"
+            "::test_opening_the_fresh_rss_db_records_a_source_failure"
+        ),
+    ),
+    Probe(
+        label="a detail-fetch failure consumes the retry budget",
+        path="scripts/funding_pipeline.py",
+        old="if detail_failures:",
+        new="if False:",
+        test=(
+            "tests/test_funding_pipeline.py"
+            "::test_a_detail_fetch_failure_is_marked_for_retry"
+        ),
+    ),
+    Probe(
+        label="a fetch failure resets the zero-result streak",
+        path="scripts/funding_health.py",
+        old='        **entry,\n        "consecutive_zero_days": 0,',
+        new='        **entry,\n        "consecutive_zero_days": entry.get("consecutive_zero_days", 0),',
+        test=(
+            "tests/test_funding_health.py"
+            "::test_a_failure_resets_the_zero_result_streak"
+        ),
+    ),
 )
 
 

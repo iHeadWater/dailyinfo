@@ -30,6 +30,66 @@ def test_strip_html_collapses_whitespace_and_br():
     assert "\n\n\n" not in out
 
 
+def test_fetch_detail_text_extracts_the_article_body(fake_requests):
+    from conftest import read_fixture
+    from datasource import fetch_detail_text
+
+    url = "http://scidep.dlut.edu.cn/info/1025/78113.htm"
+    fake_requests.register(
+        url, fake_requests.Response(text=read_fixture("gov/detail_dlut.html"))
+    )
+
+    text = fetch_detail_text(url)
+
+    assert "2026 年 11 月 11日" in text
+    assert "乡村振兴" in text
+    # Navigation outside the article body must not become model input.
+    assert "科研系统" not in text
+    assert "成果转化平台" not in text
+
+
+def test_fetch_detail_text_refuses_a_page_without_the_article_container(
+    fake_requests,
+):
+    from datasource import fetch_detail_text
+
+    url = "http://scidep.dlut.edu.cn/info/1025/1.htm"
+    fake_requests.register(
+        url,
+        fake_requests.Response(text="<html><body>导航 2026-01-01</body></html>"),
+    )
+
+    with pytest.raises(ValueError):
+        fetch_detail_text(url)
+
+
+def test_fetch_detail_text_caps_the_body(monkeypatch):
+    from conftest import read_fixture
+    import datasource
+
+    url = "http://scidep.dlut.edu.cn/info/1025/78113.htm"
+    html = read_fixture("gov/detail_dlut.html")
+
+    class _FakeResponse:
+        def __init__(self, text):
+            self.text = text
+            self.encoding = "utf-8"
+            self.apparent_encoding = "utf-8"
+
+        def raise_for_status(self):
+            return None
+
+    def fake_get(*args, **kwargs):
+        return _FakeResponse(html)
+
+    monkeypatch.setattr(datasource.requests, "get", fake_get)
+
+    text = datasource.fetch_detail_text(url, max_chars=300)
+
+    assert len(text) <= 300 + len("\n\n[... content truncated ...]")
+    assert text.endswith("[... content truncated ...]")
+
+
 def test_strip_html_preserves_paragraph_breaks():
     from datasource import strip_html
 

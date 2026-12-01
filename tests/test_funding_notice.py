@@ -203,6 +203,7 @@ def test_the_correct_answer_survives_validation_unchanged(name, expected, kind):
 
     assert result["deadline"] == expected
     assert result["deadline_kind"] == kind
+    assert result["extract_status"] == "ok"
 
 
 def test_a_null_deadline_from_the_model_stays_null():
@@ -250,6 +251,41 @@ def test_extract_never_raises_when_the_call_fails():
 
     assert result["deadline"] is None
     assert result["notice_type"] == "其他"
+    assert result["extract_status"] == "failed"
+
+
+def test_a_configured_template_is_used_when_supplied():
+    seen = {}
+
+    def fake_call(prompt, **kw):
+        seen["prompt"] = prompt
+        return _response()
+
+    extract_notice(
+        _body("detail_dlut"),
+        call=fake_call,
+        template="CUSTOM PREFIX\n\n{content}\n\nCUSTOM SUFFIX",
+    )
+
+    assert "CUSTOM PREFIX" in seen["prompt"]
+    assert "CUSTOM SUFFIX" in seen["prompt"]
+
+
+def test_a_model_failure_records_the_error_class():
+    def boom(prompt, **kw):
+        raise TimeoutError("model timed out")
+
+    result = extract_notice(_body("detail_dlut"), call=boom)
+
+    assert result["extract_status"] == "failed"
+    assert result["extract_error"] == "TimeoutError"
+
+
+def test_an_unparseable_response_records_the_parse_error():
+    result = parse_notice_response("not json", body=_body("detail_dlut"))
+
+    assert result["extract_status"] == "failed"
+    assert result["extract_error"] == "parse"
 
 
 def test_extract_on_an_empty_body_does_not_call_the_model():
@@ -263,6 +299,7 @@ def test_extract_on_an_empty_body_does_not_call_the_model():
 
     assert calls == []
     assert result["deadline"] is None
+    assert result["extract_status"] == "skipped"
 
 
 # ---------------------------------------------------------------------------
@@ -448,6 +485,24 @@ def test_a_preceding_number_separated_by_a_space_does_not_block(body):
 )
 def test_more_real_date_writings_anchor(body, iso):
     assert parse_notice_response(_response(deadline=iso), body=body)["deadline"] == iso
+
+
+def test_a_fabricated_iso_date_in_the_summary_is_dropped():
+    result = parse_notice_response(
+        _response(deadline=None, summary="请于 2099-01-01 前提交"),
+        body=_body("detail_dlut"),
+    )
+
+    assert result["summary"] == ""
+
+
+def test_a_summary_date_that_appears_in_the_body_survives():
+    result = parse_notice_response(
+        _response(deadline="2026-11-11", summary="请于 2026-11-11 前提交"),
+        body=_body("detail_dlut"),
+    )
+
+    assert "2026-11-11" in result["summary"]
 
 
 def test_a_fabricated_date_in_the_summary_is_dropped_even_when_deadline_is_null():

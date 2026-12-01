@@ -23,14 +23,18 @@ funding-season retrospective ("which notices did we miss?") be answered at all.
 from __future__ import annotations
 
 import datetime
+import fcntl
 import json
 import os
 import tempfile
+import time
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Callable, Optional
 
 SOON_DAYS = 14
 LEDGER_NAME = "funding_notices.json"
+MAX_EXTRACT_ATTEMPTS = 3
 _EMPTY_NOTE = "📭 当前没有未过期的申报通知。"
 
 
@@ -38,12 +42,48 @@ class LedgerError(RuntimeError):
     """The ledger file exists but cannot be trusted."""
 
 
+class LedgerLockTimeout(RuntimeError):
+    """Another process held the ledger lock past the wait budget."""
+
+
+@contextmanager
+def ledger_lock(path: Any = None, timeout: float = 30.0):
+    """Serialise the ledger's read-modify-write across processes.
+
+    Mirrors ``run_pipelines._store_lock``: waiting is right, waiting forever
+    is not. The lock file sits beside the ledger so a read-only MCP mount of
+    the funding directory never needs it.
+    """
+    target = _ledger_path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    lock_path = target.with_name(target.name + ".lock")
+    handle = lock_path.open("a+", encoding="utf-8")
+    deadline = time.monotonic() + timeout
+    try:
+        while True:
+            try:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.monotonic() >= deadline:
+                    raise LedgerLockTimeout(
+                        f"funding ledger is locked by another run: {lock_path}"
+                    ) from None
+                time.sleep(0.05)
+        yield
+    finally:
+        try:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+        finally:
+            handle.close()
+
+
 def _ledger_path(path: Any = None) -> Path:
     if path is not None:
         return Path(path)
-    from paths import STATE_DIR
+    from paths import FUNDING_DIR
 
-    return Path(STATE_DIR) / LEDGER_NAME
+    return Path(FUNDING_DIR) / LEDGER_NAME
 
 
 def load_ledger(path: Any = None) -> dict[str, dict]:
@@ -81,6 +121,10 @@ def save_ledger(ledger: dict, path: Any = None) -> None:
             handle.write("\n")
             handle.flush()
             os.fsync(handle.fileno())
+        # mkstemp creates 0600. The read-only MCP runs as a different UID and
+        # reads through a group-readable setgid directory, so match the
+        # canonical store's 0640 contract or the ledger is invisible to it.
+        os.chmod(temp, 0o640)
         os.replace(temp, target)
     except BaseException:
         Path(temp).unlink(missing_ok=True)
@@ -168,7 +212,7 @@ def _sort_key(item: tuple[str, dict], today: datetime.date):
     )
 
 
-def _line(url: str, record: dict, today: datetime.date) -> str:
+def render_notice_line(url: str, record: dict, today: datetime.date) -> str:
     kind = record.get("notice_type") or "其他"
     title = record.get("title") or "(无标题)"
     source = record.get("source") or ""
@@ -190,15 +234,22 @@ def _line(url: str, record: dict, today: datetime.date) -> str:
     return f"- {flag}[{kind}] {title}\n{body}\n   [原文]({url})"
 
 
+def live_records(ledger: dict[str, dict], today: Any) -> list[tuple[str, dict]]:
+    """Every unexpired notice, soonest deadline first; undated last."""
+    today = _as_date(today)
+    live = [
+        (url, record)
+        for url, record in ledger.items()
+        if isinstance(record, dict) and not is_expired(record, today)
+    ]
+    live.sort(key=lambda item: _sort_key(item, today))
+    return live
+
+
 def render(ledger: dict[str, dict], today: datetime.date, date_str: str = "") -> str:
     """Render every unexpired notice, soonest deadline first."""
     today = _as_date(today)
-    live = [
-        (u, r)
-        for u, r in ledger.items()
-        if isinstance(r, dict) and not is_expired(r, today)
-    ]
-    live.sort(key=lambda item: _sort_key(item, today))
+    live = live_records(ledger, today)
 
     heading = f"# 申报与截止 - {date_str or today.isoformat()}"
     if not live:
@@ -224,7 +275,11 @@ def render(ledger: dict[str, dict], today: datetime.date, date_str: str = "") ->
         ("## 未标注截止", undated),
     ):
         if group:
-            parts.append(title + "\n" + "\n".join(_line(u, r, today) for u, r in group))
+            parts.append(
+                title
+                + "\n"
+                + "\n".join(render_notice_line(u, r, today) for u, r in group)
+            )
     parts.append(f"---\n*共 {len(live)} 条未过期通知*")
     return "\n\n".join(parts) + "\n"
 
@@ -257,17 +312,32 @@ def collect(
         if not isinstance(url, str) or not url.strip():
             continue
         url = url.strip()
-        if url in updated:
-            # Already extracted: refresh nothing. Re-extracting would both cost
-            # a call and risk downgrading a good deadline with a failed retry.
-            continue
+        previous = updated.get(url)
+        if isinstance(previous, dict):
+            status = previous.get("extract_status", "ok")
+            attempts = previous.get("extract_attempts", 0)
+            attempts = attempts if isinstance(attempts, int) else 0
+            if status == "ok" or attempts >= MAX_EXTRACT_ATTEMPTS:
+                # Already extracted, or a failed extraction that has used its
+                # retry budget.  Re-extracting would both cost a call and risk
+                # downgrading a good deadline with a failed retry.
+                continue
+        else:
+            previous = {}
+            attempts = 0
         fields = extract(item.get("content") or "")
-        calls += 1
+        if fields.get("extract_status") != "skipped":
+            calls += 1
+        if fields.get("extract_status") == "failed":
+            attempts += 1
+        elif fields.get("extract_status") == "ok":
+            attempts = 0
         updated = upsert(
             updated,
             url,
             {
                 **fields,
+                "extract_attempts": attempts,
                 "title": item.get("title") or "",
                 "source": item.get("source") or "",
             },

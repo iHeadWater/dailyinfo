@@ -161,7 +161,9 @@ def _commit_count(repo):
     return int(_git(repo, "rev-list", "--count", "HEAD").stdout.strip())
 
 
-@pytest.mark.parametrize("category", ["papers", "ai_news", "code", "resource", "arxiv"])
+@pytest.mark.parametrize(
+    "category", ["papers", "ai_news", "code", "resource", "arxiv", "funding"]
+)
 def test_web_representation_is_deterministic_and_maps_all_categories(category):
     bundle = _bundle(category, source_published_at=None)
     item_text = serialize_web_item(bundle.items[0])
@@ -174,6 +176,14 @@ def test_web_representation_is_deterministic_and_maps_all_categories(category):
     assert f"category: {category}" not in item_text
     assert f'category: "{category}"' in item_text
     assert f'id: "{bundle.briefing.id}"' in briefing_text
+
+
+def test_web_publish_defaults_cover_every_canonical_category():
+    import publish_to_web
+    from publication.models import CANONICAL_CATEGORIES
+
+    assert publish_to_web._parse_categories(None) == list(CANONICAL_CATEGORIES)
+    assert "funding" in CANONICAL_CATEGORIES
 
 
 def test_web_publisher_creates_noop_and_mutable_update_without_duplicate_commit(

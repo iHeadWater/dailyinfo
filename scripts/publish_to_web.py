@@ -106,7 +106,7 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--categories",
         default=None,
-        help="Comma-separated Publication v1 categories; defaults to all five.",
+        help="Comma-separated Publication v1 categories; defaults to all canonical categories.",
     )
     parser.add_argument(
         "--force",

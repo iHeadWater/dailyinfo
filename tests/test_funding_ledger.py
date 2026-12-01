@@ -50,6 +50,40 @@ def test_a_missing_ledger_is_empty(tmp_path):
     assert load_ledger(tmp_path / "nope.json") == {}
 
 
+def test_the_default_ledger_lives_under_the_funding_directory(tmp_path, monkeypatch):
+    import paths
+
+    funding_dir = tmp_path / "funding"
+    monkeypatch.setattr(paths, "FUNDING_DIR", funding_dir)
+
+    save_ledger({_url(): _record(first_seen="2026-11-05")})
+
+    assert (funding_dir / "funding_notices.json").is_file()
+
+
+def test_the_ledger_lock_blocks_a_second_writer(tmp_path):
+    from funding_ledger import LedgerLockTimeout, ledger_lock
+
+    path = tmp_path / "ledger.json"
+
+    with ledger_lock(path, timeout=1):
+        with pytest.raises(LedgerLockTimeout):
+            with ledger_lock(path, timeout=0.1):
+                pass
+
+    with ledger_lock(path, timeout=0.1):
+        pass
+
+
+def test_a_saved_ledger_is_group_readable_for_the_mcp(tmp_path):
+    import stat
+
+    path = tmp_path / "ledger.json"
+    save_ledger({_url(): _record()}, path)
+
+    assert stat.S_IMODE(path.stat().st_mode) == 0o640
+
+
 def test_a_saved_ledger_round_trips(tmp_path):
     path = tmp_path / "ledger.json"
     ledger = {_url(): _record(first_seen="2026-11-05")}
@@ -511,6 +545,103 @@ def test_collect_preserves_first_seen_across_days():
     ledger, _ = collect(ledger, _items(1), "2026-11-11", extract=fake_extract)
 
     assert ledger[_url("0")]["first_seen"] == "2026-11-05"
+
+
+def test_a_failed_extraction_is_retried_on_the_next_run():
+    from funding_ledger import collect
+
+    def failing(body, **kw):
+        return {
+            "notice_type": "其他",
+            "deadline": None,
+            "deadline_kind": None,
+            "summary": "",
+            "extract_status": "failed",
+        }
+
+    def working(body, **kw):
+        return {
+            "notice_type": "申报指南",
+            "deadline": "2026-11-20",
+            "deadline_kind": "official",
+            "summary": "申请人提交材料",
+            "extract_status": "ok",
+        }
+
+    ledger, _ = collect({}, _items(1), "2026-11-11", extract=failing)
+    assert ledger[_url("0")]["extract_status"] == "failed"
+
+    ledger, calls = collect(ledger, _items(1), "2026-11-12", extract=working)
+
+    assert calls == 1
+    assert ledger[_url("0")]["deadline"] == "2026-11-20"
+    assert ledger[_url("0")]["extract_status"] == "ok"
+
+
+def test_retry_stops_after_the_attempt_limit():
+    from funding_ledger import MAX_EXTRACT_ATTEMPTS, collect
+
+    def failing(body, **kw):
+        return {
+            "notice_type": "其他",
+            "deadline": None,
+            "deadline_kind": None,
+            "summary": "",
+            "extract_status": "failed",
+        }
+
+    ledger = {}
+    call_counts = []
+    for day in range(MAX_EXTRACT_ATTEMPTS + 1):
+        ledger, calls = collect(
+            ledger, _items(1), f"2026-11-{11 + day:02d}", extract=failing
+        )
+        call_counts.append(calls)
+
+    assert call_counts == [1] * MAX_EXTRACT_ATTEMPTS + [0]
+    assert ledger[_url("0")]["extract_attempts"] == MAX_EXTRACT_ATTEMPTS
+
+
+def test_a_legitimate_null_deadline_is_never_retried():
+    from funding_ledger import collect
+
+    calls = []
+
+    def ok_without_deadline(body, **kw):
+        calls.append(body)
+        return {
+            "notice_type": "立项公示",
+            "deadline": None,
+            "deadline_kind": None,
+            "summary": "公示名单",
+            "extract_status": "ok",
+        }
+
+    ledger, _ = collect({}, _items(1), "2026-11-11", extract=ok_without_deadline)
+    ledger, calls_next = collect(
+        ledger, _items(1), "2026-11-12", extract=ok_without_deadline
+    )
+
+    assert calls_next == 0
+    assert len(calls) == 1
+
+
+def test_a_skipped_body_does_not_count_as_a_model_call():
+    from funding_ledger import collect
+
+    def skipped(body, **kw):
+        return {
+            "notice_type": "其他",
+            "deadline": None,
+            "deadline_kind": None,
+            "summary": "",
+            "extract_status": "skipped",
+        }
+
+    ledger, calls = collect({}, _items(1), "2026-11-11", extract=skipped)
+
+    assert calls == 0
+    assert ledger[_url("0")]["extract_status"] == "skipped"
 
 
 def test_collect_skips_an_item_without_a_url():

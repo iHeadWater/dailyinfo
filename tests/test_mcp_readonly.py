@@ -261,3 +261,97 @@ def test_unstable_inode_does_not_look_like_a_change(tmp_path, monkeypatch):
 
     monkeypatch.setattr(Path, "stat", unstable_stat)
     assert queries.list_briefings()
+
+
+# ---------------------------------------------------------------------------
+# funding notices
+# ---------------------------------------------------------------------------
+
+
+def _funding_root(tmp_path, records):
+    funding = tmp_path / "funding"
+    funding.mkdir(parents=True)
+    (funding / "funding_notices.json").write_text(
+        json.dumps(records, ensure_ascii=False), encoding="utf-8"
+    )
+    return funding
+
+
+def _notice(**over):
+    record = {
+        "title": "关于组织申报 2026 年度项目的通知",
+        "source": "nsfc_tzsm",
+        "notice_type": "申报指南",
+        "deadline": "2026-08-28",
+        "deadline_kind": "official",
+        "summary": "申请人提交材料",
+        "first_seen": "2026-08-20",
+        "extracted_at": "2026-08-20",
+        "extract_status": "ok",
+    }
+    record.update(over)
+    return record
+
+
+def test_funding_notices_are_typed_sorted_and_expired_are_hidden(tmp_path):
+    base = "https://www.nsfc.gov.cn/publish/portal0/tab442/"
+    funding = _funding_root(
+        tmp_path,
+        {
+            base + "sooner": _notice(deadline="2026-08-28", summary="还有一天"),
+            base + "later": _notice(deadline="2026-09-01", summary="还有五天"),
+            base + "undated": _notice(deadline=None, deadline_kind=None),
+            base + "expired": _notice(deadline="2026-08-01"),
+        },
+    )
+    queries = ReadOnlyQueries(tmp_path, visibility="generated", funding_dir=funding)
+
+    result = queries.list_funding_notices(as_of="2026-08-27")
+
+    assert result["today"] == "2026-08-27"
+    assert [row["url"].rsplit("/", 1)[-1] for row in result["notices"]] == [
+        "sooner",
+        "later",
+        "undated",
+    ]
+    assert result["notices"][0]["days_left"] == 1
+    assert result["notices"][1]["days_left"] == 5
+    assert result["notices"][2]["days_left"] is None
+    assert result["notices"][0]["notice_type"] == "申报指南"
+    assert result["notices"][0]["extract_status"] == "ok"
+
+
+def test_funding_filters_by_deadline_window_and_undated_switch(tmp_path):
+    base = "https://www.nsfc.gov.cn/publish/portal0/tab442/"
+    funding = _funding_root(
+        tmp_path,
+        {
+            base + "sooner": _notice(deadline="2026-08-28"),
+            base + "later": _notice(deadline="2026-09-20"),
+            base + "undated": _notice(deadline=None, deadline_kind=None),
+        },
+    )
+    queries = ReadOnlyQueries(tmp_path, visibility="generated", funding_dir=funding)
+
+    within = queries.list_funding_notices(as_of="2026-08-27", deadline_within_days=2)
+    undated = queries.list_funding_notices(as_of="2026-08-27", include_undated=False)
+
+    assert [row["days_left"] for row in within["notices"]] == [1]
+    assert [row["days_left"] for row in undated["notices"]] == [1, 24]
+
+
+def test_funding_tool_is_not_exposed_in_delivered_mode(tmp_path):
+    funding = _funding_root(tmp_path, {})
+    queries = ReadOnlyQueries(tmp_path, funding_dir=funding)
+
+    with pytest.raises(QueryError, match="NOT_FOUND"):
+        queries.list_funding_notices(as_of="2026-08-27")
+
+
+def test_a_missing_funding_ledger_is_not_an_empty_list(tmp_path):
+    queries = ReadOnlyQueries(
+        tmp_path, visibility="generated", funding_dir=tmp_path / "funding"
+    )
+
+    with pytest.raises(QueryError, match="CONTENT_UNAVAILABLE"):
+        queries.list_funding_notices(as_of="2026-08-27")

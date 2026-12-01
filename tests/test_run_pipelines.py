@@ -2109,3 +2109,10 @@ def test_conference_credentials_accept_email_or_legacy_username(monkeypatch):
 
     monkeypatch.delenv("OPENREVIEW_PASSWORD")
     assert rp._conference_credentials_present() is False
+
+
+def test_pipeline_registry_includes_funding():
+    import run_pipelines as rp
+
+    assert rp.DEFAULT_PIPELINES == (1, 2, 3, 4, 5, 6, 7)
+    assert rp.pipeline_registry()[7] is rp.run_pipeline_funding

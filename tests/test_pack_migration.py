@@ -21,6 +21,16 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 SNAPSHOT = Path(__file__).parent / "fixtures" / "sources_pre_split.json"
 INJECTED = {"pack", "level", "disciplines", "note", "verified_at"}
 
+# Phase 6 moves exactly one source into the funding pipeline.  The values are
+# (old, new): the old value must still match the snapshot, so a second drift in
+# any other direction is still a migration bug.
+PHASE6_OVERRIDES = {
+    "dlut_scidep": {
+        "category": ("resource", "funding"),
+        "fetch_detail": (None, True),
+    },
+}
+
 
 def _snapshot() -> list[dict]:
     return json.loads(SNAPSHOT.read_text(encoding="utf-8"))
@@ -129,15 +139,26 @@ def test_every_original_field_survives_with_the_same_value():
     drift = []
     for original in _snapshot():
         merged = loaded[original["name"]]
+        overrides = PHASE6_OVERRIDES.get(original["name"], {})
         for key, value in original.items():
             if key in INJECTED:
                 continue
+            if key in overrides and value != overrides[key][0]:
+                drift.append(
+                    f"{original['name']}.{key}: snapshot {value!r} does not "
+                    f"match the Phase 6 old value {overrides[key][0]!r}"
+                )
+                continue
+            expected = overrides[key][1] if key in overrides else value
             if key not in merged:
                 drift.append(f"{original['name']}.{key}: dropped")
-            elif merged[key] != value or type(merged[key]) is not type(value):
+            elif merged[key] != expected or type(merged[key]) is not type(expected):
                 # Type check too: `True == 1` in Python, so `enabled: true`
                 # silently becoming `enabled: 1` would otherwise pass.
-                drift.append(f"{original['name']}.{key}: {value!r} -> {merged[key]!r}")
+                drift.append(
+                    f"{original['name']}.{key}: expected {expected!r}, "
+                    f"got {merged[key]!r}"
+                )
     assert drift == [], drift
 
 
@@ -147,7 +168,8 @@ def test_no_original_field_was_invented():
     extra = []
     for original in _snapshot():
         merged = loaded[original["name"]]
-        added = set(merged) - set(original) - INJECTED
+        allowed = set(PHASE6_OVERRIDES.get(original["name"], {}))
+        added = set(merged) - set(original) - INJECTED - allowed
         if added:
             extra.append(f"{original['name']}: {sorted(added)}")
     assert extra == [], extra
@@ -174,6 +196,12 @@ def test_category_membership_is_unchanged():
     expected: dict[str, list[str]] = {}
     for source in _snapshot():
         expected.setdefault(source["category"], []).append(source["name"])
+    for name, overrides in PHASE6_OVERRIDES.items():
+        if "category" not in overrides:
+            continue
+        old, new = overrides["category"]
+        expected[old].remove(name)
+        expected.setdefault(new, []).append(name)
 
     actual: dict[str, list[str]] = {}
     for name, source in _migrated_by_name().items():
@@ -226,6 +254,13 @@ def test_dlut_scidep_is_tagged_into_the_institution_pack():
 
     assert source["pack"] == "institution/dlut"
     assert source["level"] == "institution"
+
+
+def test_dlut_scidep_moves_into_the_funding_pipeline():
+    source = _loaded_by_name()["dlut_scidep"]
+
+    assert source["category"] == "funding"
+    assert source["fetch_detail"] is True
 
 
 def test_catalog_tools_see_every_source_despite_a_subscription(monkeypatch, tmp_path):

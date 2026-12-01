@@ -59,12 +59,14 @@ _RULES = (
 )
 
 
-def _empty() -> dict[str, Any]:
+def _empty(status: str = "failed", error: str = "") -> dict[str, Any]:
     return {
         "notice_type": _UNKNOWN,
         "deadline": None,
         "deadline_kind": None,
         "summary": "",
+        "extract_status": status,
+        "extract_error": error,
     }
 
 
@@ -130,6 +132,12 @@ def _valid_date(value: Any) -> Optional[str]:
     return value
 
 
+_SUMMARY_DATE_PATTERNS = (
+    re.compile(r"(\d{4})\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*[日号]"),
+    re.compile(r"(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})"),
+)
+
+
 def _clean_summary(value: Any, body: Any = None) -> str:
     """Printable, length-capped, and free of dates the page never states.
 
@@ -142,12 +150,11 @@ def _clean_summary(value: Any, body: Any = None) -> str:
         return ""
     text = "".join(ch for ch in value if ch.isprintable() or ch == " ").strip()
     if isinstance(body, str) and body:
-        for year, month, day in re.findall(
-            r"(\d{4})\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*[日号]", text
-        ):
-            iso = f"{year}-{int(month):02d}-{int(day):02d}"
-            if _valid_date(iso) and not _date_appears_in_body(iso, body):
-                return ""
+        for pattern in _SUMMARY_DATE_PATTERNS:
+            for year, month, day in pattern.findall(text):
+                iso = f"{year}-{int(month):02d}-{int(day):02d}"
+                if _valid_date(iso) and not _date_appears_in_body(iso, body):
+                    return ""
     return text[:_SUMMARY_LIMIT]
 
 
@@ -172,7 +179,7 @@ def parse_notice_response(raw: str, *, body: Any = None) -> dict[str, Any]:
     Without a usable ``body`` the fabrication anchor cannot run, and an
     unverifiable date is rejected rather than trusted.
     """
-    result = _empty()
+    result = _empty("failed", "parse")
     if not isinstance(raw, str) or not raw.strip():
         return result
     try:
@@ -181,6 +188,8 @@ def parse_notice_response(raw: str, *, body: Any = None) -> dict[str, Any]:
         return result
     if not isinstance(payload, dict):
         return result
+    result["extract_status"] = "ok"
+    result["extract_error"] = ""
 
     kind = payload.get("notice_type")
     if isinstance(kind, str) and kind in NOTICE_TYPES:
@@ -209,16 +218,20 @@ def extract_notice(
     *,
     call: Optional[Callable[..., str]] = None,
     model: str = "",
+    template: str = "",
 ) -> dict[str, Any]:
     """One notice body -> structured fields. No failure mode propagates."""
     if not isinstance(body, str) or not body.strip():
-        return _empty()
+        return _empty("skipped")
 
-    prompt = (
-        "你是科研申报助理。下面是一条政府/资助机构通知的正文。"
-        "请只输出一行 JSON，不要代码块、不要解释。\n\n"
-        f"{body}\n\n{_RULES}"
-    )
+    if isinstance(template, str) and "{content}" in template:
+        prompt = template.replace("{content}", body)
+    else:
+        prompt = (
+            "你是科研申报助理。下面是一条政府/资助机构通知的正文。"
+            "请只输出一行 JSON，不要代码块、不要解释。\n\n"
+            f"{body}\n\n{_RULES}"
+        )
     try:
         if call is None:
             from run_pipelines import call_ai
@@ -226,6 +239,7 @@ def extract_notice(
             call = call_ai
         raw = call(prompt, model=model) if model else call(prompt)
         return parse_notice_response(raw, body=body)
-    except Exception:
+    except Exception as exc:
         # One unreachable model or hostile response must not abort the run.
-        return _empty()
+        # Record the class name so a silent `failed` row remains diagnosable.
+        return _empty("failed", type(exc).__name__)
