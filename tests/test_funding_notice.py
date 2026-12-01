@@ -390,13 +390,13 @@ def test_the_prompt_does_not_suppress_published_office_contacts():
 
 def test_a_summary_carrying_an_office_contact_is_kept():
     body = _body("detail_dlut")
-    summary = "申报前联系市科技局李跃光 0411-39989881 确认方向"
+    summary = "申报前联系市科技局联系人1 0XXX-XXXXXXXX 确认方向"
     result = parse_notice_response(
         _response(deadline="2026-11-11", summary=summary), body=body
     )
 
     assert result["deadline"] == "2026-11-11"
-    assert "0411-39989881" in result["summary"]
+    assert "0XXX-XXXXXXXX" in result["summary"]
 
 
 # ---------------------------------------------------------------------------
@@ -425,9 +425,9 @@ def test_a_date_followed_by_a_time_anchors_in_every_separator(body):
 @pytest.mark.parametrize(
     "body",
     [
-        "联系电话13800138000 2026年11月11日截止",
+        "联系电话1XXXXXXXXXX 2026年11月11日截止",
         "17:00 2026年11月11日截止",
-        "电话 0411-39989881 2026-11-11 截止",
+        "电话 0XXX-XXXXXXXX 2026-11-11 截止",
     ],
 )
 def test_a_preceding_number_separated_by_a_space_does_not_block(body):
