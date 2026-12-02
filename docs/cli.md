@@ -135,6 +135,11 @@ dailyinfo publish --sink web                       # publish today to dailyinfo-
 dailyinfo publish --sink web -d 2026-04-22         # publish one date
 dailyinfo publish --sink web -c papers,arxiv       # select categories
 dailyinfo publish --sink web --force                # reconcile Web despite success state
+```
+
+并发调用会串行化：第二次 `publish --sink web` 会在 run-level 锁上等待（默认
+最多 600 秒），拿到锁后重新检查 delivery 状态；超时才报错退出，忙等期间不写
+delivery 失败记录。
 dailyinfo publish --sink discord                   # canonical Discord delivery
 dailyinfo publish --sink all                       # independent Discord + Web attempts
 ```
@@ -241,6 +246,8 @@ Pipeline 7 不推 Discord；内容落在数据根的这些位置，便于人工�
 | canonical 正文（MCP / Web 读取） | `$DAILYINFO_DATA_ROOT/publications/briefings/YYYY/MM/DD/funding/briefing.md` |
 
 只读 MCP 在 `generated` 模式下提供 `dailyinfo_list_funding_notices`（typed `deadline` / `days_left`）；`dailyinfo_list_briefings` 也可传 `categories=["funding"]`。
+
+列表页里的 SSO/CAS 登录链接不会被当作通知：解析阶段就跳过，历史台账中已有的登录 URL 键会在下次运行自动清理。
 
 ## Scheduling
 

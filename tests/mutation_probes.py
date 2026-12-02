@@ -1912,6 +1912,30 @@ PROBES: tuple[Probe, ...] = (
         new='    return path.rstrip("/").endswith("/cas/login")',
         test="tests/test_url_guards.py::test_detects_cas_login_path_variants",
     ),
+    Probe(
+        # A second publish process must wait before touching delivery state;
+        # without the run lock it records a competing failure.
+        label="a publish run takes the run-level lock",
+        path="scripts/publish_to_web.py",
+        old="        with publisher.run_lock():",
+        new="        if True:",
+        test=(
+            "tests/test_publication_web.py"
+            "::test_publish_script_does_not_touch_delivery_when_another_run_holds_the_lock"
+        ),
+    ),
+    Probe(
+        # The run lock waits instead of failing fast; a zero-budget check would
+        # make a manual re-publish fail while the scheduled run is active.
+        label="the run lock waits for a bounded time",
+        path="scripts/publication/web.py",
+        old="                if self.timeout <= 0 or time.monotonic() >= deadline:",
+        new="                if True:",
+        test=(
+            "tests/test_publication_web.py"
+            "::test_publish_script_waits_then_publishes_after_the_lock_is_released"
+        ),
+    ),
 )
 
 

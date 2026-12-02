@@ -18,6 +18,7 @@ from pathlib import Path
 import re
 import subprocess
 import tempfile
+import time
 from typing import Any, Callable, Iterable, Mapping, Optional, Sequence
 from zoneinfo import ZoneInfo
 
@@ -81,6 +82,10 @@ class WebPublishError(RuntimeError):
         self.committed = committed
 
 
+class WebPublishBusy(WebPublishError):
+    """Another publication run holds the lock."""
+
+
 @dataclass(frozen=True)
 class WebPublishConfig:
     """Configuration for one persistent local Web checkout."""
@@ -93,6 +98,7 @@ class WebPublishConfig:
     managed_briefings_dir: Path = Path("src/content/briefings/generated")
     validation_commands: tuple[tuple[str, ...], ...] = DEFAULT_WEB_VALIDATION_COMMANDS
     timeout_seconds: float = 300.0
+    run_lock_timeout_seconds: float = 600.0
     lock_path: Optional[Path] = None
 
     def __post_init__(self) -> None:
@@ -109,6 +115,12 @@ class WebPublishConfig:
             raise ValueError("expected_branch contains unsupported characters")
         if self.timeout_seconds <= 0:
             raise ValueError("timeout_seconds must be positive")
+        if (
+            not isinstance(self.run_lock_timeout_seconds, (int, float))
+            or isinstance(self.run_lock_timeout_seconds, bool)
+            or self.run_lock_timeout_seconds <= 0
+        ):
+            raise ValueError("run_lock_timeout_seconds must be positive")
         if not isinstance(self.window_days, int) or self.window_days < 0:
             raise ValueError("window_days must be a non-negative integer")
         if self.lock_path is None:
@@ -182,25 +194,45 @@ def _read_config_value(key: str) -> str:
 
 
 class _PublishLock:
-    def __init__(self, path: Path) -> None:
+    """An exclusive lock whose wait is bounded and opt-in.
+
+    The per-briefing lock fails fast (timeout 0).  The run lock waits so a
+    manual re-publish queues behind a scheduled run instead of recording a
+    competing delivery failure.
+    """
+
+    def __init__(self, path: Path, *, timeout: float = 0.0) -> None:
         self.path = path
+        self.timeout = timeout
         self._handle = None
 
     def __enter__(self) -> "_PublishLock":
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             self._handle = self.path.open("a+", encoding="utf-8")
-            fcntl.flock(self._handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except (BlockingIOError, OSError) as exc:
-            if self._handle is not None:
-                self._handle.close()
-                self._handle = None
-            if isinstance(exc, BlockingIOError):
-                raise WebPublishError("another Web publication is already in progress")
+        except OSError as exc:
             raise WebPublishError(
                 f"cannot acquire Web publication lock: {sanitize_error(exc)}"
             ) from exc
-        return self
+        deadline = time.monotonic() + max(0.0, self.timeout)
+        while True:
+            try:
+                fcntl.flock(self._handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                return self
+            except BlockingIOError:
+                if self.timeout <= 0 or time.monotonic() >= deadline:
+                    self._handle.close()
+                    self._handle = None
+                    raise WebPublishBusy(
+                        "another Web publication is already in progress"
+                    ) from None
+                time.sleep(0.1)
+            except OSError as exc:
+                self._handle.close()
+                self._handle = None
+                raise WebPublishError(
+                    f"cannot acquire Web publication lock: {sanitize_error(exc)}"
+                ) from exc
 
     def __exit__(self, exc_type, exc_value, traceback) -> None:
         if self._handle is None:
@@ -477,6 +509,17 @@ class WebPublisher:
         # One briefing file backs many recorded memberships; the worktree does
         # not change within a publish transaction, so the read is cached.
         self._membership_claims: dict[str, Optional[frozenset[str]]] = {}
+
+    def run_lock(self) -> _PublishLock:
+        """Serialise whole publish runs, not just one briefing transaction.
+
+        The run lock is a separate file from ``config.lock_path`` so the
+        per-briefing lock inside :meth:`publish` never contends with itself.
+        """
+        return _PublishLock(
+            self.config.lock_path.with_name(self.config.lock_path.name + ".run"),
+            timeout=self.config.run_lock_timeout_seconds,
+        )
 
     def publish(self, publication: PublicationBundle):
         """Return a briefing-level ``PublishResult`` without leaking secrets."""

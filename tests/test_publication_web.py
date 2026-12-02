@@ -123,7 +123,15 @@ def _git_repo(tmp_path):
     return repo, remote
 
 
-def _config(repo, remote, *, validation_commands=(), lock_path=None, window_days=7):
+def _config(
+    repo,
+    remote,
+    *,
+    validation_commands=(),
+    lock_path=None,
+    window_days=7,
+    run_lock_timeout_seconds=600.0,
+):
     return WebPublishConfig(
         repo_path=repo,
         expected_remote=str(remote),
@@ -131,6 +139,7 @@ def _config(repo, remote, *, validation_commands=(), lock_path=None, window_days
         validation_commands=validation_commands,
         lock_path=lock_path,
         window_days=window_days,
+        run_lock_timeout_seconds=run_lock_timeout_seconds,
     )
 
 
@@ -657,6 +666,89 @@ def test_web_publisher_lock_fails_closed_without_touching_checkout(tmp_path):
     assert "already in progress" in (result.error or "")
     assert _commit_count(repo) == 1
     assert not (repo / "src/content").exists()
+
+
+def test_publish_script_does_not_touch_delivery_when_another_run_holds_the_lock(
+    tmp_path,
+):
+    """A second entry point must wait before begin_attempt, never record a failure.
+
+    2026-12-02: the 07:45 self-check and a manual re-publish overlapped.  Both
+    wrote a pending attempt; the loser's failure then made the winner's
+    record_result fail with "no matching pending attempt".
+    """
+    import publish_to_web
+
+    repo, remote = _git_repo(tmp_path)
+    store = PublicationStore(tmp_path / "publications")
+    bundle = store.save(_bundle()).bundle
+    delivery = DeliveryStateStore(tmp_path / "deliveries")
+    publisher = WebPublisher(
+        _config(
+            repo,
+            remote,
+            lock_path=tmp_path / "publish.lock",
+            run_lock_timeout_seconds=0.1,
+        ),
+        publication_store=store,
+    )
+
+    held = publisher.run_lock()
+    held.__enter__()
+    try:
+        code = publish_to_web.main(
+            bundle.briefing.date.isoformat(),
+            ["papers"],
+            publication_store=store,
+            delivery_store=delivery,
+            publisher=publisher,
+        )
+    finally:
+        held.__exit__(None, None, None)
+
+    assert code == 1
+    assert delivery.load(bundle.briefing.id, "web") is None
+    assert _commit_count(repo) == 1
+
+
+def test_publish_script_waits_then_publishes_after_the_lock_is_released(tmp_path):
+    import threading
+
+    import publish_to_web
+
+    repo, remote = _git_repo(tmp_path)
+    store = PublicationStore(tmp_path / "publications")
+    bundle = store.save(_bundle()).bundle
+    delivery = DeliveryStateStore(tmp_path / "deliveries")
+    publisher = WebPublisher(
+        _config(
+            repo,
+            remote,
+            lock_path=tmp_path / "publish.lock",
+            run_lock_timeout_seconds=2.0,
+        ),
+        publication_store=store,
+    )
+
+    held = publisher.run_lock()
+    held.__enter__()
+    timer = threading.Timer(0.2, lambda: held.__exit__(None, None, None))
+    timer.start()
+    try:
+        code = publish_to_web.main(
+            bundle.briefing.date.isoformat(),
+            ["papers"],
+            publication_store=store,
+            delivery_store=delivery,
+            publisher=publisher,
+        )
+    finally:
+        timer.cancel()
+
+    assert code == 0
+    assert _commit_count(repo) == 2
+    state = delivery.load(bundle.briefing.id, "web")
+    assert state is not None and state.status == "success"
 
 
 def test_web_publisher_rejects_item_category_identity_migration(tmp_path):

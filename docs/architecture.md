@@ -181,7 +181,7 @@ briefings, and pushes a compact digest. It does not create a
 The Web sink writes only `src/content/items/generated/` and
 `src/content/briefings/generated/` in the configured persistent checkout. It
 requires a clean expected branch/origin, uses fetch plus fast-forward only,
-holds a process lock across the complete transaction, runs validation/test/
-check/build before committing, and records sink state separately under
-`deliveries/web/`. A Web push failure never rolls back Discord, and a Discord
+holds a per-briefing process lock across each transaction and a run-level lock
+across the whole publish run, runs validation/test/check/build before
+committing, and records sink state separately under `deliveries/web/`. A Web push failure never rolls back Discord, and a Discord
 failure never rolls back a successful Web commit.

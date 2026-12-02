@@ -43,6 +43,9 @@ docker compose up -d
 > 当前 crontab 覆盖 pipeline 1–5 和 7（funding，04:45，不推 Discord）。Pipeline 6（OpenReview 会议）尚未接入
 > scheduler，需手动执行 `dailyinfo run -p 6` / `dailyinfo push -c conference`，
 > 或由外部 cron 触发；follow-up 见 #101。
+>
+> funding 只把通知正文 URL 当作台账键：SSO/CAS 登录链接在解析阶段就会被跳过，
+> 历史台账里的登录键会在下次运行时清理。
 
 full 模式启动时校验 `DISCORD_BOT_TOKEN`；缺失则容器退出并提示改用
 `collect`，不会出现“前 6 个任务成功、3 次推送全失败”的半套状态。
@@ -69,7 +72,11 @@ cd <dailyinfo checkout> && uv run dailyinfo publish --sink web
 ```
 
 日志在 `logs/dailyinfo-web-publish.log`。任务在当天 Web delivery 已成功时会
-自动 skip，重复触发是幂等的。卸载：
+自动 skip，重复触发是幂等的。
+
+整个发布运行还持有一把 run-level 锁。若 07:40 的任务尚未结束，手动补发或
+07:45 自检触发的第二个进程会最多等待 600 秒，然后串行执行；只有超时才报错
+退出。忙等期间不会写入任何 delivery 失败记录。卸载：
 
 ```bash
 ./deploy/launchd/uninstall-web-publish.sh
