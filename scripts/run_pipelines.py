@@ -212,10 +212,11 @@ _DEEP_CONTENT_MAX_TOKENS = 64000
 
 _BACKOFF_SECONDS = (2, 5, 10)
 
-# The required structured response can exceed the old 1200-token ceiling.
-# ``max_tokens`` is the completion budget (not the input prompt length) for
-# this OpenAI-compatible API: the canonical publication paths use this value,
-# while the older pipeline paths keep their own tuned per-pipeline budgets.
+# The required structured response can exceed the former ``call_ai`` default
+# of 1200 tokens. ``max_tokens`` is the completion budget (not the input
+# prompt length) for this OpenAI-compatible API and is now mandatory at every
+# call site, so reasoning-heavy prompts must choose a budget that covers their
+# thinking tokens instead of silently inheriting a too-small one.
 DEFAULT_AI_OUTPUT_TOKENS = 4000
 
 
@@ -329,11 +330,15 @@ _GLM_KEY_CACHE: str | None = None
 def call_ai(
     prompt: str,
     model: str = "deepseek-flash",
-    max_tokens: int = 1200,
     *,
+    max_tokens: int,
     fallback_model: str | None = None,
 ) -> str:
     """Call DeepSeek API with retries, falling back to Zhipu GLM.
+
+    ``max_tokens`` is mandatory: reasoning models bill their thinking tokens
+    against it, so a caller that forgets it must fail loudly instead of
+    inheriting a budget that may be spent before any content is emitted.
 
     Strategy: 3 attempts on the primary model via DeepSeek API with
     exponential backoff (2s / 5s / 10s), then up to 2 attempts on

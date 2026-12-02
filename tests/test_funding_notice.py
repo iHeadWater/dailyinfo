@@ -243,6 +243,54 @@ def test_extract_sends_the_body_and_the_template_rules():
     assert "不要推测" in seen["prompt"] or "不要编造" in seen["prompt"]
 
 
+def test_extract_passes_the_generous_budget_with_a_model():
+    """Reasoning tokens are billed against max_tokens.
+
+    The 1200-token default made DeepSeek spend the whole budget before
+    emitting content on every long notice (3 empty attempts, then GLM
+    fallback). The extraction layer must ask for the measured 64k budget.
+    """
+    seen = {}
+
+    def fake_call(prompt, **kw):
+        seen.update(kw)
+        return _response()
+
+    extract_notice(_body("detail_dlut"), call=fake_call, model="deepseek-flash")
+
+    assert seen["model"] == "deepseek-flash"
+    assert seen["max_tokens"] == 64000
+
+
+def test_extract_passes_the_generous_budget_without_a_model():
+    """The no-model branch must forward only the budget, never model="".
+
+    call_ai's own default model would be overridden by an empty string.
+    """
+    seen = {}
+
+    def fake_call(prompt, **kw):
+        seen.update(kw)
+        return _response()
+
+    extract_notice(_body("detail_dlut"), call=fake_call)
+
+    assert "model" not in seen
+    assert seen["max_tokens"] == 64000
+
+
+def test_extract_honours_an_explicit_token_budget():
+    seen = {}
+
+    def fake_call(prompt, **kw):
+        seen.update(kw)
+        return _response()
+
+    extract_notice(_body("detail_dlut"), call=fake_call, max_tokens=2345)
+
+    assert seen["max_tokens"] == 2345
+
+
 def test_extract_never_raises_when_the_call_fails():
     def boom(prompt, **kw):
         raise RuntimeError("model unavailable")

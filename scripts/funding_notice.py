@@ -35,6 +35,12 @@ _UNKNOWN = "其他"
 _DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _SUMMARY_LIMIT = 200
 
+# Reasoning tokens are billed against max_tokens (measured ~8.5k before the
+# first output token on a full article; see run_pipelines._DEEP_CONTENT_MAX_TOKENS).
+# The former call_ai default of 1200 was fully consumed by reasoning on long
+# notices: three empty attempts, then the GLM fallback on every run.
+NOTICE_EXTRACTION_MAX_TOKENS = 64000
+
 # Single source of truth for the rules. `config/sources.json` carries the
 # deployed template; a test asserts every numbered clause here appears there,
 # because an earlier duplicate had already drifted.
@@ -219,6 +225,7 @@ def extract_notice(
     call: Optional[Callable[..., str]] = None,
     model: str = "",
     template: str = "",
+    max_tokens: int = NOTICE_EXTRACTION_MAX_TOKENS,
 ) -> dict[str, Any]:
     """One notice body -> structured fields. No failure mode propagates."""
     if not isinstance(body, str) or not body.strip():
@@ -237,7 +244,11 @@ def extract_notice(
             from run_pipelines import call_ai
 
             call = call_ai
-        raw = call(prompt, model=model) if model else call(prompt)
+        raw = (
+            call(prompt, model=model, max_tokens=max_tokens)
+            if model
+            else call(prompt, max_tokens=max_tokens)
+        )
         return parse_notice_response(raw, body=body)
     except Exception as exc:
         # One unreachable model or hostile response must not abort the run.
