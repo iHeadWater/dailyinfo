@@ -1981,6 +1981,23 @@ PROBES: tuple[Probe, ...] = (
             "::test_publish_script_reports_a_relist_failure_without_a_traceback"
         ),
     ),
+    Probe(
+        # Closing the descriptor releases the lock anyway; an unlock error must
+        # not make the outer handler claim no delivery state was written.
+        label="releasing the publish lock is best effort",
+        path="scripts/publication/web.py",
+        old=(
+            "        try:\n"
+            "            fcntl.flock(self._handle.fileno(), fcntl.LOCK_UN)\n"
+            "        except OSError:\n"
+        ),
+        new=(
+            "        try:\n"
+            "            fcntl.flock(self._handle.fileno(), fcntl.LOCK_UN)\n"
+            "        except ValueError:\n"
+        ),
+        test="tests/test_publication_web.py::test_publish_lock_release_is_best_effort",
+    ),
 )
 
 

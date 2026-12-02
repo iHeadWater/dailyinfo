@@ -239,8 +239,15 @@ class _PublishLock:
             return
         try:
             fcntl.flock(self._handle.fileno(), fcntl.LOCK_UN)
+        except OSError:
+            # Closing the descriptor releases the lock anyway; a release
+            # failure must not turn a completed publish into a false failure.
+            logger.warning("failed to release Web publication lock", exc_info=True)
         finally:
-            self._handle.close()
+            try:
+                self._handle.close()
+            except OSError:
+                logger.warning("failed to close Web publication lock", exc_info=True)
             self._handle = None
 
 

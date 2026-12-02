@@ -1192,3 +1192,25 @@ def test_publish_script_ignores_legacy_only_files(tmp_path):
 def test_web_config_rejects_a_non_positive_run_lock_timeout(tmp_path, timeout):
     with pytest.raises(ValueError, match="run_lock_timeout_seconds"):
         WebPublishConfig(repo_path=tmp_path, run_lock_timeout_seconds=timeout)
+
+
+def test_publish_lock_release_is_best_effort(tmp_path, monkeypatch):
+    """A failed unlock must not turn a completed publish into a false failure."""
+    import fcntl
+
+    lock = _PublishLock(tmp_path / "lock")
+    lock.__enter__()
+    real_flock = fcntl.flock
+
+    def flaky(fd, operation):
+        if operation == fcntl.LOCK_UN:
+            raise OSError("unlock failed")
+        return real_flock(fd, operation)
+
+    monkeypatch.setattr(fcntl, "flock", flaky)
+
+    lock.__exit__(None, None, None)
+
+    assert lock._handle is None
+    with _PublishLock(tmp_path / "lock"):
+        pass

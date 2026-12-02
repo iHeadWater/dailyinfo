@@ -5,11 +5,12 @@ from __future__ import annotations
 
 import argparse
 from datetime import datetime
-from typing import Any, Iterable, Optional
+from typing import Iterable, Optional
 from zoneinfo import ZoneInfo
 
 from paths import WORKSPACE_ROOT
 from publication import (
+    Briefing,
     CANONICAL_CATEGORIES,
     DeliveryCoordinator,
     DeliveryStateStore,
@@ -49,7 +50,7 @@ def _parse_categories(value: Optional[Iterable[str]]) -> list[str]:
 
 
 def _publish_briefings(
-    briefings: Iterable[Any],
+    briefings: Iterable[Briefing],
     publication_store: PublicationStore,
     coordinator: DeliveryCoordinator,
     publisher: WebPublisher,
