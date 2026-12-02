@@ -361,6 +361,8 @@ def test_dlut_scidep_parses_notice_links_without_nav_links(fake_requests, monkey
             "url": "http://scidep.dlut.edu.cn/zytz.htm",
             "base_url": "http://scidep.dlut.edu.cn/",
             "date_format": "dlut_scidep",
+            # The fixture spans two months; widen the window so every row is
+            # parsed. This test is about URL/title pairing, not recency.
             "lookback_hours": 2160,
             "max_items": 20,
         },
@@ -377,3 +379,53 @@ def test_dlut_scidep_parses_notice_links_without_nav_links(fake_requests, monkey
     assert "关于征集" in items[0].title
     assert all("cas/login" not in item.url for item in items)
     assert all("sso.dlut.edu.cn" not in item.url for item in items)
+
+
+def test_dlut_scidep_does_not_pair_a_date_only_anchor_with_a_later_title(
+    fake_requests, monkeypatch
+):
+    """The second gap matters too: a date-only anchor must not borrow a title.
+
+    A nav anchor may contain a date-like div but no title; without keeping the
+    title gap inside the same anchor, the parser pairs that href with the next
+    notice's title.
+    """
+    from conftest import FakeResponse
+    import datasource
+    from datasource import DataSource
+
+    monkeypatch.setattr(datasource, "NOW", datetime(2026, 11, 30))
+    html = (
+        '<ul class="tz-ul">'
+        '<li><a href="media/date-only">'
+        '<div class="tz-ul-date">26<span>2026-11</span></div></a></li>'
+        '<li><a href="content.jsp?urltype=news.NewsContentUrl&wbnewsid=1">'
+        '<div class="tz-ul-date">04<span>2026-11</span></div>'
+        '<div class="tz-ul-tt">Real notice</div></a></li>'
+        "</ul>"
+    )
+    fake_requests.register(
+        "http://scidep.dlut.edu.cn/zytz.htm",
+        FakeResponse(status=200, text=html),
+    )
+
+    ds = DataSource.create(
+        {
+            "name": "dlut_scidep",
+            "category": "funding",
+            "type": "scrape",
+            "url": "http://scidep.dlut.edu.cn/zytz.htm",
+            "base_url": "http://scidep.dlut.edu.cn/",
+            "date_format": "dlut_scidep",
+            "lookback_hours": 720,
+            "max_items": 20,
+        },
+        DEFAULTS,
+    )
+
+    items = ds.fetch()
+
+    assert [item.url for item in items] == [
+        "http://scidep.dlut.edu.cn/content.jsp?urltype=news.NewsContentUrl&wbnewsid=1"
+    ]
+    assert [item.title for item in items] == ["Real notice"]

@@ -2626,6 +2626,7 @@ def _funding_fetch_source(
 ) -> tuple[list[dict], str | None, list[str]]:
     from funding_pipeline import needs_extraction
     from publication.identity import canonicalize_source_url
+    from url_guards import is_login_url
 
     name = str(source_cfg.get("name") or "?")
     log(f"  {name}...")
@@ -2646,6 +2647,11 @@ def _funding_fetch_source(
         if not item.url:
             continue
         canonical_url = canonicalize_source_url(item.url)
+        if is_login_url(canonical_url):
+            # A nav link paired with a notice title: never fetch the login
+            # page, and let collect_items keep it out of the ledger.
+            log(f"    skipped login link: {one_line(item.url, '')}")
+            continue
         content = item.content or ""
         if source_cfg.get("fetch_detail") and needs_extraction(
             ledger_snapshot.get(canonical_url)
@@ -2691,9 +2697,15 @@ def _funding_save_run(
             detail_failures=detail_failures,
         )
         if run.dropped_login_urls:
+            shown = ", ".join(one_line(url, "") for url in run.dropped_login_urls[:3])
+            more = (
+                ""
+                if len(run.dropped_login_urls) <= 3
+                else f" (+{len(run.dropped_login_urls) - 3} more)"
+            )
             log(
                 f"  dropped {len(run.dropped_login_urls)} login URL record(s) "
-                "from the ledger"
+                f"from the ledger: {shown}{more}"
             )
         save_ledger(run.ledger)
     save("funding", f"funding_briefing_{DATE}.md", run.full_markdown)

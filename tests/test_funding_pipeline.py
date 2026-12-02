@@ -433,3 +433,37 @@ def test_login_records_are_dropped_from_the_ledger():
     assert URL in run.ledger
     assert run.dropped_login_urls == (LOGIN_URL,)
     assert "cas/login" not in run.full_markdown
+
+
+def test_a_login_link_is_skipped_before_the_detail_fetch(monkeypatch):
+    from types import SimpleNamespace
+
+    import run_pipelines as rp
+
+    notice_url = "http://scidep.dlut.edu.cn/content.jsp?wbnewsid=1"
+
+    class _Source:
+        def fetch(self):
+            return [
+                SimpleNamespace(
+                    url=LOGIN_URL, title="登录", date="2026-12-01", content=""
+                ),
+                SimpleNamespace(
+                    url=notice_url, title="通知", date="2026-12-01", content=""
+                ),
+            ]
+
+    monkeypatch.setattr(rp.DataSource, "create", lambda *args, **kwargs: _Source())
+    fetched = []
+    monkeypatch.setattr(
+        rp, "fetch_detail_text", lambda url: fetched.append(url) or "正文"
+    )
+
+    items, failure, detail_failures = rp._funding_fetch_source(
+        {"name": "dlut_scidep", "fetch_detail": True}, {}, None, {}, {}, {}
+    )
+
+    assert failure is None
+    assert detail_failures == []
+    assert fetched == [notice_url]
+    assert [item["url"] for item in items] == [notice_url]

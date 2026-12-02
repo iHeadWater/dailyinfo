@@ -312,6 +312,10 @@ _DATE_PARSERS = {
     "dlut_recruitment": _parse_date_dlut_recruitment,
 }
 
+# A listing item's metadata must stay inside its own <a>; the aside menu's
+# SSO link sits in a separate <li> and must not absorb a notice's date/title.
+_SAME_ANCHOR_GAP = r"(?:(?!</a>)[\s\S])*?"
+
 
 # ---------------------------------------------------------------------------
 # DataSource base class
@@ -968,14 +972,16 @@ class ScrapeDataSource(DataSource):
                     break
 
         elif name == "dlut_scidep":
-            # The gaps must stay inside one anchor: the aside menu has its own
-            # <li><a href="https://sso..."> before the list, and a plain
-            # [\s\S]*? gap let it absorb the first notice's date and title.
             rgx = re.compile(
                 r'<li[^>]*>\s*<a[^>]+href=["\']([^"\']+)["\'][^>]*>'
-                r'(?:(?!</a>)[\s\S])*?<div[^>]*class=["\'][^"\']*tz-ul-date[^"\']*["\'][^>]*>([\s\S]*?)</div>'
-                r'(?:(?!</a>)[\s\S])*?<div[^>]*class=["\'][^"\']*tz-ul-tt[^"\']*["\'][^>]*>([^<]+)</div>'
-                r"[\s\S]*?</a>\s*</li>",
+                + _SAME_ANCHOR_GAP
+                + r'<div[^>]*class=["\'][^"\']*tz-ul-date[^"\']*["\'][^>]*>('
+                + _SAME_ANCHOR_GAP
+                + r")</div>"
+                + _SAME_ANCHOR_GAP
+                + r'<div[^>]*class=["\'][^"\']*tz-ul-tt[^"\']*["\'][^>]*>([^<]+)</div>'
+                + _SAME_ANCHOR_GAP
+                + r"</a>\s*</li>",
                 re.I,
             )
             for m in rgx.finditer(page_html):

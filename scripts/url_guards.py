@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from urllib.parse import urlsplit
 
 
@@ -17,4 +18,4 @@ def is_login_url(url: object) -> bool:
     path = parsed.path.lower()
     if host == "sso" or host.startswith("sso."):
         return True
-    return path.rstrip("/").endswith("/cas/login")
+    return re.search(r"/cas/login(?:[/;]|$)", path) is not None

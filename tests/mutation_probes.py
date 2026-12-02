@@ -1829,11 +1829,23 @@ PROBES: tuple[Probe, ...] = (
         # title, keying a real notice by the login URL.
         label="the scidep list regex cannot cross an anchor",
         path="scripts/datasource.py",
-        old=r"""(?:(?!</a>)[\s\S])*?<div[^>]*class=["\'][^"\']*tz-ul-date[^"\']*["\'][^>]*>([\s\S]*?)</div>""",
-        new=r"""[\s\S]*?<div[^>]*class=["\'][^"\']*tz-ul-date[^"\']*["\'][^>]*>([\s\S]*?)</div>""",
+        old=r'_SAME_ANCHOR_GAP = r"(?:(?!</a>)[\s\S])*?"',
+        new=r'_SAME_ANCHOR_GAP = r"[\s\S]*?"',
         test=(
             "tests/test_datasource_scrape.py"
             "::test_dlut_scidep_parses_notice_links_without_nav_links"
+        ),
+    ),
+    Probe(
+        # The title gap must stay inside the anchor too: a date-only anchor
+        # must not borrow the next notice's title.
+        label="the scidep title gap cannot cross an anchor",
+        path="scripts/datasource.py",
+        old=r'_SAME_ANCHOR_GAP = r"(?:(?!</a>)[\s\S])*?"',
+        new=r'_SAME_ANCHOR_GAP = r"[\s\S]*?"',
+        test=(
+            "tests/test_datasource_scrape.py"
+            "::test_dlut_scidep_does_not_pair_a_date_only_anchor_with_a_later_title"
         ),
     ),
     Probe(
@@ -1872,6 +1884,33 @@ PROBES: tuple[Probe, ...] = (
         ),
         new="    final_url = resp.url or url\n",
         test="tests/test_datasource_utils.py::test_fetch_detail_text_rejects_a_login_page",
+    ),
+    Probe(
+        # Fetching a login page wastes a request and logs a WARN every run;
+        # the item is never a notice.
+        label="a login link is skipped before the detail fetch",
+        path="scripts/run_pipelines.py",
+        old=(
+            "        if is_login_url(canonical_url):\n"
+            "            # A nav link paired with a notice title: never fetch the login\n"
+            "            # page, and let collect_items keep it out of the ledger.\n"
+            "            log(f\"    skipped login link: {one_line(item.url, '')}\")\n"
+            "            continue\n"
+        ),
+        new="",
+        test=(
+            "tests/test_funding_pipeline.py"
+            "::test_a_login_link_is_skipped_before_the_detail_fetch"
+        ),
+    ),
+    Probe(
+        # `/cas/login;jsessionid=...` and `/cas/login/step2` are the same
+        # login endpoint as `/cas/login`.
+        label="CAS login URL variants are recognised",
+        path="scripts/url_guards.py",
+        old='    return re.search(r"/cas/login(?:[/;]|$)", path) is not None',
+        new='    return path.rstrip("/").endswith("/cas/login")',
+        test="tests/test_url_guards.py::test_detects_cas_login_path_variants",
     ),
 )
 

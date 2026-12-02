@@ -105,7 +105,8 @@ def drop_login_records(
     dropped = tuple(url for url in ledger if is_login_url(url))
     if not dropped:
         return ledger, ()
-    kept = {url: record for url, record in ledger.items() if url not in dropped}
+    removed = set(dropped)
+    kept = {url: record for url, record in ledger.items() if url not in removed}
     return kept, dropped
 
 

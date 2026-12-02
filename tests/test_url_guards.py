@@ -28,3 +28,17 @@ def test_a_notice_url_is_not_a_login_url():
 def test_an_empty_value_is_not_a_login_url():
     assert not is_login_url("")
     assert not is_login_url("   ")
+
+
+def test_detects_cas_login_path_variants():
+    assert is_login_url("https://portal.example.edu/cas/login/step2?service=x")
+    assert is_login_url("https://portal.example.edu/cas/login;jsessionid=ABC")
+
+
+def test_detects_a_bare_sso_host():
+    assert is_login_url("http://sso/portal")
+
+
+def test_invalid_or_non_string_values_are_not_login_urls():
+    assert not is_login_url("http://[::1")
+    assert not is_login_url(None)
