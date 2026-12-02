@@ -63,6 +63,22 @@ def test_fetch_detail_text_refuses_a_page_without_the_article_container(
         fetch_detail_text(url)
 
 
+def test_fetch_detail_text_rejects_a_login_page(fake_requests):
+    from datasource import fetch_detail_text
+
+    url = "http://scidep.dlut.edu.cn/info/1025/2.htm"
+    fake_requests.register(
+        url,
+        fake_requests.Response(
+            text="<html><body>统一身份认证</body></html>",
+            url="https://sso.dlut.edu.cn/cas/login?service=x",
+        ),
+    )
+
+    with pytest.raises(ValueError, match="login"):
+        fetch_detail_text(url)
+
+
 def test_fetch_detail_text_caps_the_body(monkeypatch):
     from conftest import read_fixture
     import datasource
@@ -75,6 +91,7 @@ def test_fetch_detail_text_caps_the_body(monkeypatch):
             self.text = text
             self.encoding = "utf-8"
             self.apparent_encoding = "utf-8"
+            self.url = ""
 
         def raise_for_status(self):
             return None

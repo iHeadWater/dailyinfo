@@ -333,3 +333,47 @@ def test_keyword_filter_is_noop_without_config(fake_requests):
 
     assert len(ds.fetch()) == 1
     assert ds.filtered_out == []
+
+
+def test_dlut_scidep_parses_notice_links_without_nav_links(fake_requests, monkeypatch):
+    """The list regex must not pair a navigation link with a notice title.
+
+    The page's aside menu contains an SSO login ``<a>`` before the notice
+    list.  A ``[\\s\\S]*?`` gap let that anchor absorb the first notice's
+    date/title, so the ledger keyed a real notice by the SSO URL and the
+    briefing linked to a login page.
+    """
+    from conftest import FakeResponse
+    import datasource
+    from datasource import DataSource
+
+    monkeypatch.setattr(datasource, "NOW", datetime(2026, 11, 30))
+    fake_requests.register(
+        "http://scidep.dlut.edu.cn/zytz.htm",
+        FakeResponse(status=200, text=read_fixture("gov/dlut_scidep.html")),
+    )
+
+    ds = DataSource.create(
+        {
+            "name": "dlut_scidep",
+            "category": "funding",
+            "type": "scrape",
+            "url": "http://scidep.dlut.edu.cn/zytz.htm",
+            "base_url": "http://scidep.dlut.edu.cn/",
+            "date_format": "dlut_scidep",
+            "lookback_hours": 2160,
+            "max_items": 20,
+        },
+        DEFAULTS,
+    )
+
+    items = ds.fetch()
+
+    assert len(items) == 8
+    assert items[0].url == (
+        "http://scidep.dlut.edu.cn/content.jsp?urltype=news.NewsContentUrl"
+        "&wbtreeid=1022&wbnewsid=79283"
+    )
+    assert "关于征集" in items[0].title
+    assert all("cas/login" not in item.url for item in items)
+    assert all("sso.dlut.edu.cn" not in item.url for item in items)

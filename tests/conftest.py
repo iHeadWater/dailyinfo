@@ -229,12 +229,16 @@ class FakeResponse:
         text: str = "",
         json_data: Any = None,
         encoding: str = "utf-8",
+        url: str = "",
+        history: tuple = (),
     ) -> None:
         self.status_code = status
         self.text = text
         self._json = json_data
         self.encoding = encoding
         self.apparent_encoding = encoding
+        self.url = url
+        self.history = history
 
     def json(self) -> Any:
         return self._json

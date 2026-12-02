@@ -392,3 +392,44 @@ def test_extraction_is_capped_per_run():
     assert len(ledger) == 20
     assert len(new_urls) == 20
     assert len(set(new_urls)) == 20
+
+
+LOGIN_URL = (
+    "https://sso.dlut.edu.cn/cas/login?service=http%3A%2F%2F202.118.69.24"
+    "%2FuserAction%21do_casLogin.action"
+)
+
+
+def test_a_login_url_never_enters_the_ledger():
+    def extract(body):
+        raise AssertionError("a login URL must not reach the model")
+
+    items = [
+        {
+            "url": LOGIN_URL,
+            "title": "关于组织申报 2026 年大连市科技创新基金科技惠民项目的通知",
+            "content": "正文",
+            "source": "dlut_scidep",
+            "date": "2026-12-01",
+        }
+    ]
+
+    ledger, made, new_urls = collect_items({}, items, TODAY, extract=extract)
+
+    assert ledger == {}
+    assert made == 0
+    assert new_urls == []
+
+
+def test_login_records_are_dropped_from_the_ledger():
+    ledger = {
+        LOGIN_URL: _record(title="登录后可见", deadline=None),
+        URL: _record(),
+    }
+
+    run = prepare_run(ledger, [], TODAY)
+
+    assert LOGIN_URL not in run.ledger
+    assert URL in run.ledger
+    assert run.dropped_login_urls == (LOGIN_URL,)
+    assert "cas/login" not in run.full_markdown

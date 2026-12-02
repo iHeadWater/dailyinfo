@@ -2690,6 +2690,11 @@ def _funding_save_run(
             health_state=health,
             detail_failures=detail_failures,
         )
+        if run.dropped_login_urls:
+            log(
+                f"  dropped {len(run.dropped_login_urls)} login URL record(s) "
+                "from the ledger"
+            )
         save_ledger(run.ledger)
     save("funding", f"funding_briefing_{DATE}.md", run.full_markdown)
     failed = [

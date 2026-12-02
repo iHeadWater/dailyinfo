@@ -1824,6 +1824,55 @@ PROBES: tuple[Probe, ...] = (
         new="    *,\n    max_tokens: int = 1200,\n    fallback_model: str | None = None,",
         test="tests/test_run_pipelines.py::test_call_ai_requires_max_tokens",
     ),
+    Probe(
+        # A plain gap let the aside SSO <a> absorb the first notice's date and
+        # title, keying a real notice by the login URL.
+        label="the scidep list regex cannot cross an anchor",
+        path="scripts/datasource.py",
+        old=r"""(?:(?!</a>)[\s\S])*?<div[^>]*class=["\'][^"\']*tz-ul-date[^"\']*["\'][^>]*>([\s\S]*?)</div>""",
+        new=r"""[\s\S]*?<div[^>]*class=["\'][^"\']*tz-ul-date[^"\']*["\'][^>]*>([\s\S]*?)</div>""",
+        test=(
+            "tests/test_datasource_scrape.py"
+            "::test_dlut_scidep_parses_notice_links_without_nav_links"
+        ),
+    ),
+    Probe(
+        # A login URL must never become a ledger key, even if a parser pairs
+        # it with a real notice title.
+        label="a login URL never enters the funding ledger",
+        path="scripts/funding_pipeline.py",
+        old="        if is_login_url(canonical):\n            continue\n",
+        new="",
+        test=(
+            "tests/test_funding_pipeline.py"
+            "::test_a_login_url_never_enters_the_ledger"
+        ),
+    ),
+    Probe(
+        # Existing bad records must be cleaned up on the next run, not render a
+        # dead 原文 link forever.
+        label="login records are dropped from the funding ledger",
+        path="scripts/funding_pipeline.py",
+        old="    ledger, dropped_login_urls = drop_login_records(ledger)",
+        new="    ledger, dropped_login_urls = ledger, ()",
+        test=(
+            "tests/test_funding_pipeline.py"
+            "::test_login_records_are_dropped_from_the_ledger"
+        ),
+    ),
+    Probe(
+        # A detail page that redirects to SSO must be diagnosed as a login
+        # page, not as a missing #vsb_content container.
+        label="a login redirect is diagnosed distinctly",
+        path="scripts/datasource.py",
+        old=(
+            "    final_url = resp.url or url\n"
+            "    if is_login_url(final_url):\n"
+            '        raise ValueError("detail page is a login page; cannot read the notice body")\n'
+        ),
+        new="    final_url = resp.url or url\n",
+        test="tests/test_datasource_utils.py::test_fetch_detail_text_rejects_a_login_page",
+    ),
 )
 
 

@@ -14,6 +14,8 @@ import unicodedata
 from typing import Optional
 from zoneinfo import ZoneInfo
 
+from url_guards import is_login_url
+
 _BEIJING_TZ = ZoneInfo("Asia/Shanghai")
 
 
@@ -99,6 +101,9 @@ def fetch_detail_text(url: str, *, max_chars: int = 12000, timeout: int = 20) ->
     resp = requests.get(url, timeout=timeout, headers={"User-Agent": DETAIL_USER_AGENT})
     resp.encoding = resp.apparent_encoding or "utf-8"
     resp.raise_for_status()
+    final_url = resp.url or url
+    if is_login_url(final_url):
+        raise ValueError("detail page is a login page; cannot read the notice body")
     html = resp.text
     start = _DETAIL_BODY_START.search(html)
     if start is None:
@@ -963,10 +968,13 @@ class ScrapeDataSource(DataSource):
                     break
 
         elif name == "dlut_scidep":
+            # The gaps must stay inside one anchor: the aside menu has its own
+            # <li><a href="https://sso..."> before the list, and a plain
+            # [\s\S]*? gap let it absorb the first notice's date and title.
             rgx = re.compile(
                 r'<li[^>]*>\s*<a[^>]+href=["\']([^"\']+)["\'][^>]*>'
-                r'[\s\S]*?<div[^>]*class=["\'][^"\']*tz-ul-date[^"\']*["\'][^>]*>([\s\S]*?)</div>'
-                r'[\s\S]*?<div[^>]*class=["\'][^"\']*tz-ul-tt[^"\']*["\'][^>]*>([^<]+)</div>'
+                r'(?:(?!</a>)[\s\S])*?<div[^>]*class=["\'][^"\']*tz-ul-date[^"\']*["\'][^>]*>([\s\S]*?)</div>'
+                r'(?:(?!</a>)[\s\S])*?<div[^>]*class=["\'][^"\']*tz-ul-tt[^"\']*["\'][^>]*>([^<]+)</div>'
                 r"[\s\S]*?</a>\s*</li>",
                 re.I,
             )

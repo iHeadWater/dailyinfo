@@ -15,6 +15,7 @@ import funding_health
 import funding_ledger
 from publication.identity import canonicalize_source_url
 from publication.pipeline import StructuredItemResult, source_ref
+from url_guards import is_login_url
 
 FALLBACK_SUMMARY = "未提取摘要，请查看原文。"
 SOURCE_NAME = "funding"
@@ -25,6 +26,7 @@ class FundingRun:
     ledger: dict[str, dict]
     calls: int
     new_urls: tuple[str, ...]
+    dropped_login_urls: tuple[str, ...]
     results: tuple[StructuredItemResult, ...]
     full_markdown: str
     new_markdown: str
@@ -92,6 +94,21 @@ def mark_extraction_failures(
     return ledger
 
 
+def drop_login_records(
+    ledger: dict[str, dict],
+) -> tuple[dict[str, dict], tuple[str, ...]]:
+    """Remove SSO/CAS login URLs, which can never be a notice's identity.
+
+    A listing parser can pair a navigation login link with a notice title;
+    keeping that record would render a dead "原文" link forever.
+    """
+    dropped = tuple(url for url in ledger if is_login_url(url))
+    if not dropped:
+        return ledger, ()
+    kept = {url: record for url, record in ledger.items() if url not in dropped}
+    return kept, dropped
+
+
 def prepare_run(
     ledger: dict[str, dict],
     items: list[dict],
@@ -104,6 +121,7 @@ def prepare_run(
 ) -> FundingRun:
     """Collect, render and shape one funding run without writing anything."""
     today_date = funding_ledger._as_date(today)
+    ledger, dropped_login_urls = drop_login_records(ledger)
     updated, calls, new_urls = collect_items(
         ledger, items, today_date, extract=extract, max_extractions=max_extractions
     )
@@ -119,6 +137,7 @@ def prepare_run(
         ledger=updated,
         calls=calls,
         new_urls=tuple(new_urls),
+        dropped_login_urls=dropped_login_urls,
         results=tuple(build_item_results(updated, today_date)),
         full_markdown=markdown,
         new_markdown=render_new_lines(updated, new_urls, today_date),
@@ -154,6 +173,8 @@ def collect_items(
         if not isinstance(url, str) or not url.strip():
             continue
         canonical = canonicalize_source_url(url)
+        if is_login_url(canonical):
+            continue
         if canonical in seen:
             continue
         seen.add(canonical)
