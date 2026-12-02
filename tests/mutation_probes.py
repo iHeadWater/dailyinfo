@@ -1777,6 +1777,53 @@ PROBES: tuple[Probe, ...] = (
             "::test_rendered_notices_keep_their_lines_on_the_web"
         ),
     ),
+    Probe(
+        # FreshRSS 1.30 refuses to resolve private hosts unless allowlisted, so
+        # an empty allowlist makes every compose-network funding feed yield
+        # zero items while the run still reports success.
+        label="FreshRSS allowlists the compose-network RSSHub host",
+        path="compose.production.yml",
+        old='      INTERNAL_HOST_ALLOWLIST: "rsshub:1200"',
+        new='      INTERNAL_HOST_ALLOWLIST: ""',
+        test=(
+            "tests/test_deployment_config.py"
+            "::test_freshrss_allowlists_every_internal_feed_host"
+        ),
+    ),
+    Probe(
+        # git's default whitespace lint rejects the two trailing spaces that
+        # CommonMark uses for hard breaks; without the override every funding
+        # Web publication fails and rolls back.
+        label="Web publishing keeps Markdown hard breaks past git's lint",
+        path="scripts/publication/web.py",
+        old='GIT_WHITESPACE_ARGS = ("-c", "core.whitespace=-trailing-space")',
+        new="GIT_WHITESPACE_ARGS = ()",
+        test=(
+            "tests/test_publication_web.py"
+            "::test_web_publish_allows_markdown_hard_line_breaks"
+        ),
+    ),
+    Probe(
+        # Reasoning tokens are billed against max_tokens: the former 1200
+        # budget was consumed before any output on long notices.
+        label="notice extraction asks for the 64k completion budget",
+        path="scripts/funding_notice.py",
+        old="NOTICE_EXTRACTION_MAX_TOKENS = 64000",
+        new="NOTICE_EXTRACTION_MAX_TOKENS = 1200",
+        test=(
+            "tests/test_funding_notice.py"
+            "::test_extract_passes_the_generous_budget_with_a_model"
+        ),
+    ),
+    Probe(
+        # A default budget let a new caller silently inherit 1200 tokens and
+        # spend them on reasoning before emitting any content.
+        label="call_ai refuses to run without an explicit token budget",
+        path="scripts/run_pipelines.py",
+        old="    *,\n    max_tokens: int,\n    fallback_model: str | None = None,",
+        new="    *,\n    max_tokens: int = 1200,\n    fallback_model: str | None = None,",
+        test="tests/test_run_pipelines.py::test_call_ai_requires_max_tokens",
+    ),
 )
 
 
