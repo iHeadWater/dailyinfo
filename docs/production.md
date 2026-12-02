@@ -74,7 +74,7 @@ cd <dailyinfo checkout> && uv run dailyinfo publish --sink web
 日志在 `logs/dailyinfo-web-publish.log`。任务在当天 Web delivery 已成功时会
 自动 skip，重复触发是幂等的。
 
-整个发布运行还持有一把 run-level 锁。若 07:40 的任务尚未结束，手动补发或
+整个发布运行还持有一把 run-level 锁。若 07:40 的任务尚未结束，手动补发或宿主
 07:45 自检触发的第二个进程会最多等待 600 秒，然后串行执行；只有超时才报错
 退出。忙等期间不会写入任何 delivery 失败记录。卸载：
 

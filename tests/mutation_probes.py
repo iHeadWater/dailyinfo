@@ -1936,6 +1936,51 @@ PROBES: tuple[Probe, ...] = (
             "::test_publish_script_waits_then_publishes_after_the_lock_is_released"
         ),
     ),
+    Probe(
+        label="a bare sso host is a login host",
+        path="scripts/url_guards.py",
+        old='    if host == "sso" or host.startswith("sso."):',
+        new='    if host.startswith("sso."):',
+        test="tests/test_url_guards.py::test_detects_a_bare_sso_host",
+    ),
+    Probe(
+        label="an unparsable URL is not a login URL",
+        path="scripts/url_guards.py",
+        old="    except ValueError:\n        return False",
+        new="    except ValueError:\n        return True",
+        test=(
+            "tests/test_url_guards.py"
+            "::test_invalid_or_non_string_values_are_not_login_urls"
+        ),
+    ),
+    Probe(
+        label="the run lock timeout must be positive",
+        path="scripts/publication/web.py",
+        old="            or self.run_lock_timeout_seconds <= 0",
+        new="            or False",
+        test=(
+            "tests/test_publication_web.py"
+            "::test_web_config_rejects_a_non_positive_run_lock_timeout"
+        ),
+    ),
+    Probe(
+        label="a re-list failure exits without a traceback",
+        path="scripts/publish_to_web.py",
+        old=(
+            "    except Exception as exc:\n"
+            "        print(\n"
+            '            "Web publication failed (no delivery state was written): "\n'
+        ),
+        new=(
+            "    except RuntimeError as exc:\n"
+            "        print(\n"
+            '            "Web publication failed (no delivery state was written): "\n'
+        ),
+        test=(
+            "tests/test_publication_web.py"
+            "::test_publish_script_reports_a_relist_failure_without_a_traceback"
+        ),
+    ),
 )
 
 

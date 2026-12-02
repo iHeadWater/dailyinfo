@@ -135,14 +135,13 @@ dailyinfo publish --sink web                       # publish today to dailyinfo-
 dailyinfo publish --sink web -d 2026-04-22         # publish one date
 dailyinfo publish --sink web -c papers,arxiv       # select categories
 dailyinfo publish --sink web --force                # reconcile Web despite success state
+dailyinfo publish --sink discord                   # canonical Discord delivery
+dailyinfo publish --sink all                       # independent Discord + Web attempts
 ```
 
 并发调用会串行化：第二次 `publish --sink web` 会在 run-level 锁上等待（默认
 最多 600 秒），拿到锁后重新检查 delivery 状态；超时才报错退出，忙等期间不写
 delivery 失败记录。
-dailyinfo publish --sink discord                   # canonical Discord delivery
-dailyinfo publish --sink all                       # independent Discord + Web attempts
-```
 
 The Web sink requires `DAILYINFO_WEB_REPO` to name a persistent local
 `dailyinfo-web` checkout. Optional `DAILYINFO_WEB_REMOTE` and

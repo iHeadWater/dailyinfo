@@ -669,7 +669,7 @@ def test_web_publisher_lock_fails_closed_without_touching_checkout(tmp_path):
 
 
 def test_publish_script_does_not_touch_delivery_when_another_run_holds_the_lock(
-    tmp_path,
+    tmp_path, capsys
 ):
     """A second entry point must wait before begin_attempt, never record a failure.
 
@@ -707,8 +707,44 @@ def test_publish_script_does_not_touch_delivery_when_another_run_holds_the_lock(
         held.__exit__(None, None, None)
 
     assert code == 1
+    assert "no delivery state" in capsys.readouterr().out
     assert delivery.load(bundle.briefing.id, "web") is None
     assert _commit_count(repo) == 1
+
+
+def test_publish_script_reports_a_relist_failure_without_a_traceback(tmp_path, capsys):
+    import publish_to_web
+
+    repo, remote = _git_repo(tmp_path)
+    store = PublicationStore(tmp_path / "publications")
+    bundle = store.save(_bundle()).bundle
+    delivery = DeliveryStateStore(tmp_path / "deliveries")
+    publisher = WebPublisher(
+        _config(repo, remote, lock_path=tmp_path / "publish.lock"),
+        publication_store=store,
+    )
+    original = store.list_briefings
+    calls = []
+
+    def flaky(*args, **kwargs):
+        calls.append(1)
+        if len(calls) > 1:
+            raise OSError("store disappeared")
+        return original(*args, **kwargs)
+
+    store.list_briefings = flaky
+
+    code = publish_to_web.main(
+        bundle.briefing.date.isoformat(),
+        ["papers"],
+        publication_store=store,
+        delivery_store=delivery,
+        publisher=publisher,
+    )
+
+    assert code == 1
+    assert "Web publication failed" in capsys.readouterr().out
+    assert delivery.load(bundle.briefing.id, "web") is None
 
 
 def test_publish_script_waits_then_publishes_after_the_lock_is_released(tmp_path):
@@ -1150,3 +1186,9 @@ def test_publish_script_ignores_legacy_only_files(tmp_path):
         )
         == 0
     )
+
+
+@pytest.mark.parametrize("timeout", [0, -1, True])
+def test_web_config_rejects_a_non_positive_run_lock_timeout(tmp_path, timeout):
+    with pytest.raises(ValueError, match="run_lock_timeout_seconds"):
+        WebPublishConfig(repo_path=tmp_path, run_lock_timeout_seconds=timeout)

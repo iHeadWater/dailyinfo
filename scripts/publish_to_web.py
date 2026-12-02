@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import argparse
 from datetime import datetime
-from typing import Iterable, Optional
+from typing import Any, Iterable, Optional
 from zoneinfo import ZoneInfo
 
 from paths import WORKSPACE_ROOT
@@ -15,7 +15,6 @@ from publication import (
     DeliveryStateStore,
     PublicationStore,
     WebPublisher,
-    WebPublishError,
     sanitize_error,
 )
 
@@ -50,7 +49,12 @@ def _parse_categories(value: Optional[Iterable[str]]) -> list[str]:
 
 
 def _publish_briefings(
-    briefings, publication_store, coordinator, publisher, *, force
+    briefings: Iterable[Any],
+    publication_store: PublicationStore,
+    coordinator: DeliveryCoordinator,
+    publisher: WebPublisher,
+    *,
+    force: bool,
 ) -> int:
     failures = 0
     for briefing in briefings:
@@ -120,8 +124,11 @@ def main(
             failures = _publish_briefings(
                 briefings, publication_store, coordinator, publisher, force=force
             )
-    except WebPublishError as exc:
-        print(f"Web publication failed: {sanitize_error(exc)}")
+    except Exception as exc:
+        print(
+            "Web publication failed (no delivery state was written): "
+            f"{sanitize_error(exc)}"
+        )
         return 1
     return 1 if failures else 0
 
