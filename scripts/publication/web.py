@@ -35,6 +35,10 @@ DEFAULT_WEB_BRANCH = "main"
 # window is applied by the publisher itself (see ``_plan_retention``); 0 turns
 # the sweep off entirely.
 DEFAULT_WEB_WINDOW_DAYS = 7
+# Canonical briefing Markdown uses two trailing spaces for hard line breaks
+# (the funding notices rely on them).  git's default whitespace lint rejects
+# every such line, so the content checks below disable only that rule.
+GIT_WHITESPACE_ARGS = ("-c", "core.whitespace=-trailing-space")
 DEFAULT_WEB_VALIDATION_COMMANDS = (
     ("npm", "run", "validate"),
     ("npm", "run", "test"),
@@ -558,7 +562,9 @@ class WebPublisher:
             self._assert_owned_worktree(owned)
             self._run_web_gates()
             self._assert_owned_worktree(owned)
-            self._run_git(("diff", "--check"), stage="git diff check")
+            self._run_git(
+                (*GIT_WHITESPACE_ARGS, "diff", "--check"), stage="git diff check"
+            )
 
             if not changed:
                 head = self._git_stdout(("rev-parse", "HEAD"), stage="read HEAD")
@@ -597,7 +603,8 @@ class WebPublisher:
                     "Web transaction expected changes but staged none"
                 )
             self._run_git(
-                ("diff", "--cached", "--check"), stage="staged Web diff check"
+                (*GIT_WHITESPACE_ARGS, "diff", "--cached", "--check"),
+                stage="staged Web diff check",
             )
             subject = f"publish({publication.briefing.category}): {publication.briefing.date.isoformat()}"
             pruned = len(retention_rewrites) + len(retention_deletions)

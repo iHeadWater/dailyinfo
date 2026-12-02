@@ -186,6 +186,31 @@ def test_web_publish_defaults_cover_every_canonical_category():
     assert "funding" in CANONICAL_CATEGORIES
 
 
+def test_web_publish_allows_markdown_hard_line_breaks(tmp_path):
+    """Canonical briefing Markdown uses two trailing spaces for hard breaks.
+
+    The funding notices emit ``"  \\n"`` on every detail line; git's default
+    whitespace lint rejected the staged content ("trailing whitespace") and
+    every funding Web publication failed. Only that rule is disabled.
+    """
+    repo, remote = _git_repo(tmp_path)
+    body = (
+        "# 申报与截止\n\n"
+        "- [申报指南] 示例通知  \n"
+        "   截止 2027-01-10（剩 40 天） · example  \n"
+        "   [原文](https://example.com/notice)"
+    )
+    publication_store = PublicationStore(tmp_path / "publications")
+    bundle = publication_store.save(_bundle("funding", body=body)).bundle
+    publisher = _publisher(tmp_path, repo, remote, store=publication_store)
+    delivery_store = DeliveryStateStore(tmp_path / "deliveries")
+    coordinator = DeliveryCoordinator(delivery_store, clock=lambda: NOW)
+
+    result = coordinator.publish(bundle, publisher)
+
+    assert result.status == "success"
+
+
 def test_web_publisher_creates_noop_and_mutable_update_without_duplicate_commit(
     tmp_path,
 ):
