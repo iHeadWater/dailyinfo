@@ -589,3 +589,115 @@ def test_seen_never_expires(rss_db):
     ds.commit_seen(new_items)
     assert old_url in ds._seen, "commit_seen should not purge old records"
     assert len(ds._seen) == 2  # old + new both present
+
+
+def _deep_feed_with(entry_count: int):
+    """A FreshRSS-like DB whose deep feed holds `entry_count` usable bodies.
+
+    The shared `rss_db` fixture only has three deep entries, so it cannot
+    distinguish a cap of 3 from a cap of 25.
+    """
+    import sqlite3
+
+    conn = sqlite3.connect(":memory:")
+    conn.row_factory = sqlite3.Row
+    conn.execute("CREATE TABLE feed (id INTEGER PRIMARY KEY, url TEXT)")
+    conn.execute(
+        "CREATE TABLE entry ("
+        " id INTEGER PRIMARY KEY AUTOINCREMENT,"
+        " id_feed INTEGER, title TEXT, link TEXT, content TEXT, date INTEGER,"
+        " lastSeen INTEGER)"
+    )
+    conn.execute("INSERT INTO feed(id, url) VALUES (1, 'https://many.example.com/rss')")
+    now = int(time.time())
+    for i in range(entry_count):
+        conn.execute(
+            "INSERT INTO entry(id_feed, title, link, content, date, lastSeen)"
+            " VALUES (?,?,?,?,?,?)",
+            (
+                1,
+                f"Notice {i}",
+                f"https://many.example.com/n/{i}",
+                "<p>body</p>" + ("text " * 60),
+                now - (i + 1) * 60,
+                now - (i + 1) * 60,
+            ),
+        )
+    conn.commit()
+    return conn
+
+
+def test_use_content_default_cap_stays_three():
+    """The AINews digest fuse: one long article a day, three is headroom."""
+    db = _deep_feed_with(10)
+    ds = _make_rss(
+        {
+            "name": "many",
+            "type": "rss",
+            "category": "ai_news",
+            "url": "https://many.example.com/rss",
+            "use_content": True,
+        },
+        db,
+    )
+
+    assert len(ds.fetch()) == 3
+
+
+def test_use_content_cap_is_configurable():
+    """A notice column carries 25 items; the digest's fuse must not cap it."""
+    db = _deep_feed_with(10)
+    ds = _make_rss(
+        {
+            "name": "many",
+            "type": "rss",
+            "category": "funding",
+            "url": "https://many.example.com/rss",
+            "use_content": True,
+            "max_content_items": 25,
+        },
+        db,
+    )
+
+    assert len(ds.fetch()) == 10
+
+
+def test_use_content_cap_keeps_the_newest_entries():
+    """Raising the cap must not change which end of the window is taken."""
+    db = _deep_feed_with(10)
+    ds = _make_rss(
+        {
+            "name": "many",
+            "type": "rss",
+            "category": "funding",
+            "url": "https://many.example.com/rss",
+            "use_content": True,
+            "max_content_items": 4,
+        },
+        db,
+    )
+
+    assert [it.title for it in ds.fetch()] == [
+        "Notice 0",
+        "Notice 1",
+        "Notice 2",
+        "Notice 3",
+    ]
+
+
+@pytest.mark.parametrize("bad", [0, -1, "many", None, 3.7, True])
+def test_use_content_cap_rejects_unusable_values(bad):
+    """A silently ignored cap would look like the old hard-coded behaviour."""
+    db = _deep_feed_with(10)
+    with pytest.raises(ValueError, match="max_content_items"):
+        _make_rss(
+            {
+                "name": "many",
+                "type": "rss",
+                "category": "funding",
+                "url": "https://many.example.com/rss",
+                "use_content": True,
+                "max_content_items": bad,
+            },
+            db,
+        )

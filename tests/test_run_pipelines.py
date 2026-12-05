@@ -104,12 +104,13 @@ def test_every_source_prompt_template_resolves():
     A ``use_content`` source must name one, and it may only use the
     placeholders the deep-content path substitutes.
     """
-    import json
     import re
     from pathlib import Path
 
+    from sources_config import load_config
+
     cfg_path = Path(__file__).parent.parent / "config" / "sources.json"
-    cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+    cfg = load_config(cfg_path)
 
     templates = set(cfg["prompt_templates"])
     missing = {
@@ -160,11 +161,12 @@ def test_one_line_summary_forbids_title_translation():
 
 def test_issue_sources_are_configured():
     """Sources requested in GitHub issues must land in the live catalog."""
-    import json
     from pathlib import Path
 
+    from sources_config import load_config
+
     cfg_path = Path(__file__).parent.parent / "config" / "sources.json"
-    cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+    cfg = load_config(cfg_path)
     by_name = {source["name"]: source for source in cfg["sources"]}
 
     comms = by_name["comms_earth_env"]
@@ -574,7 +576,28 @@ def test_call_ai_returns_primary_content_on_first_success(monkeypatch):
         logs,
     )
 
-    assert rp.call_ai("prompt", model="primary/model") == "hello world"
+    assert rp.call_ai("prompt", model="primary/model", max_tokens=1200) == "hello world"
+
+
+def test_call_ai_requires_max_tokens(monkeypatch):
+    """An implicit 1200-token budget silently truncated reasoning-heavy calls.
+
+    Every caller must choose a budget; omitting it is a loud TypeError.
+    """
+    import run_pipelines as rp
+
+    logs: list[str] = []
+    _install_call_ai_stubs(
+        monkeypatch,
+        [_StubAIResponse(content="unused", finish_reason="stop")],
+        logs,
+    )
+
+    with pytest.raises(TypeError):
+        rp.call_ai("prompt")
+
+    # tests/check_providers.py reads the first positional default as the model.
+    assert rp.call_ai.__defaults__[0] == "deepseek-flash"
 
 
 def test_call_ai_falls_back_after_primary_empty_responses(monkeypatch):
@@ -590,7 +613,10 @@ def test_call_ai_falls_back_after_primary_empty_responses(monkeypatch):
     _install_call_ai_stubs(monkeypatch, responses, logs)
 
     result = rp.call_ai(
-        "prompt", model="primary/model", fallback_model="fallback/model"
+        "prompt",
+        model="primary/model",
+        max_tokens=1200,
+        fallback_model="fallback/model",
     )
     assert result == "fallback reply"
     joined = "\n".join(logs)
@@ -612,7 +638,10 @@ def test_call_ai_treats_length_finish_as_incomplete(monkeypatch):
     _install_call_ai_stubs(monkeypatch, responses, logs)
 
     result = rp.call_ai(
-        "prompt", model="primary/model", fallback_model="fallback/model"
+        "prompt",
+        model="primary/model",
+        max_tokens=1200,
+        fallback_model="fallback/model",
     )
 
     assert result == "fallback complete"
@@ -627,7 +656,12 @@ def test_call_ai_raises_when_both_models_empty(monkeypatch):
     _install_call_ai_stubs(monkeypatch, responses, logs)
 
     with pytest.raises(ValueError) as excinfo:
-        rp.call_ai("prompt", model="primary/model", fallback_model="fallback/model")
+        rp.call_ai(
+            "prompt",
+            model="primary/model",
+            max_tokens=1200,
+            fallback_model="fallback/model",
+        )
     assert "primary/model" in str(excinfo.value)
     assert "fallback/model" in str(excinfo.value)
 
@@ -1422,7 +1456,7 @@ def test_call_ai_uses_deepseek_primary_glm_fallback(tmp_path, monkeypatch):
     monkeypatch.setattr(rp, "log", lambda msg: logs.append(msg))
     monkeypatch.setattr(rp.requests, "post", fake_post)
 
-    result = rp.call_ai("summarise")
+    result = rp.call_ai("summarise", max_tokens=1200)
 
     assert result == "glm fallback reply"
     deepseek_calls = [u for u, _ in calls if "deepseek" in u]
@@ -1458,7 +1492,7 @@ def test_call_ai_skips_fallback_when_glm_key_missing(monkeypatch):
     monkeypatch.setattr(rp.requests, "post", fake_post)
 
     with pytest.raises(ValueError) as excinfo:
-        rp.call_ai("summarise")
+        rp.call_ai("summarise", max_tokens=1200)
 
     assert "GLM_API_KEY not configured" in str(excinfo.value)
     assert len(call_urls) == 3, f"fallback must not fire, got {call_urls}"
@@ -1578,7 +1612,7 @@ def test_call_ai_redacts_credential_from_error_log(monkeypatch):
     monkeypatch.setattr(rp.requests, "post", fake_post)
 
     with pytest.raises(ValueError):
-        rp.call_ai("prompt")
+        rp.call_ai("prompt", max_tokens=1200)
 
     assert logs, "expected at least one logged attempt"
     assert "sk-super-secret" not in "\n".join(logs)
@@ -1665,7 +1699,7 @@ def test_call_ai_redacts_the_provider_supplied_finish_reason(monkeypatch):
     )
 
     with pytest.raises(ValueError):
-        rp.call_ai("prompt")
+        rp.call_ai("prompt", max_tokens=1200)
 
     joined = "\n".join(logs)
     assert "finish_reason=" in joined, joined
@@ -1693,7 +1727,7 @@ def test_call_ai_redacts_and_flattens_the_fallback_finish_reason(monkeypatch):
     monkeypatch.setattr(rp.requests, "post", fake_post)
 
     with pytest.raises(ValueError):
-        rp.call_ai("prompt")
+        rp.call_ai("prompt", max_tokens=1200)
 
     joined = "\n".join(logs)
     assert "attempt 1/2" in joined, joined
@@ -1725,7 +1759,7 @@ def test_call_ai_logs_the_provider_error_message_without_a_finish_reason(
     monkeypatch.setattr(rp.requests, "post", lambda *a, **k: _Raw())
 
     with pytest.raises(ValueError):
-        rp.call_ai("prompt")
+        rp.call_ai("prompt", max_tokens=1200)
 
     assert "finish_reason=model not found" in "\n".join(logs), logs
 
@@ -1763,7 +1797,7 @@ def test_call_ai_survives_a_malformed_provider_response(monkeypatch):
         monkeypatch.setattr(rp.requests, "post", lambda *a, _p=payload, **k: _Raw(_p))
 
         with pytest.raises(ValueError):  # not TypeError/AttributeError
-            rp.call_ai("prompt")
+            rp.call_ai("prompt", max_tokens=1200)
 
         assert logs, payload
 
@@ -1789,7 +1823,7 @@ def test_call_ai_redacts_glm_credential_from_error_log(monkeypatch):
     monkeypatch.setattr(rp.requests, "post", fake_post)
 
     with pytest.raises(ValueError):
-        rp.call_ai("prompt")
+        rp.call_ai("prompt", max_tokens=1200)
 
     joined = "\n".join(logs)
     assert "switching to fallback" in joined
@@ -2107,3 +2141,10 @@ def test_conference_credentials_accept_email_or_legacy_username(monkeypatch):
 
     monkeypatch.delenv("OPENREVIEW_PASSWORD")
     assert rp._conference_credentials_present() is False
+
+
+def test_pipeline_registry_includes_funding():
+    import run_pipelines as rp
+
+    assert rp.DEFAULT_PIPELINES == (1, 2, 3, 4, 5, 6, 7)
+    assert rp.pipeline_registry()[7] is rp.run_pipeline_funding

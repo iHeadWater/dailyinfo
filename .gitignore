@@ -56,3 +56,8 @@ output/
 
 # Spec Kit 本地脚手架（specify init 生成，不提交）
 .specify/
+
+# Trellis 本地脚手架与 agent 配置（trellis init 生成，不提交）
+.trellis/
+.agents/
+.codex/

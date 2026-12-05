@@ -29,10 +29,10 @@ You wake up to a curated digest of everything relevant to your field — no feed
 
 | | |
 |---|---|
-| **Six pipelines** | Papers (30+ journals, including Chinese water-resources journals) · AI news · arXiv CS.AI (up to 500 preprints/day) · GitHub trending + HuggingFace models · University notices · Conference submissions (ICLR 2027, ICML 2027, NeurIPS 2026) |
+| **Seven pipelines** | Papers (30+ journals, including Chinese water-resources journals) · AI news · arXiv CS.AI (up to 500 preprints/day) · GitHub trending + HuggingFace models · University notices · Conference submissions (ICLR 2027, ICML 2027, NeurIPS 2026) · Government funding notices (deadlines tracked until expiry) |
 | **Review-aware conference digest** | OpenReview submissions, public reviews, decisions, rebuttals, and rating signals; Discord gets one line per paper, detailed briefings stay local |
 | **Chinese-first briefings** | AI summaries in Chinese with automatic fallback to a Zhipu GLM model when the primary API fails |
-| **Configuration-driven** | Add RSS, scrape, or API sources in `config/sources.json` — no code changes required |
+| **Configuration-driven** | Sources live in `config/packs/*.json`; enable a pack (and discipline filter) in your data-root `subscription.json` — no code changes required. See `config/packs/README.md` |
 | **Idempotent & safe to rerun** | Sources with today's briefing are skipped; pushed files are never re-sent |
 | **Resilient** | Retries with exponential backoff, batch splitting on partial AI responses, per-source isolation |
 | **Self-hosted scheduler** | The compose stack runs daily collection, generation and Discord push on its own; Web publishing runs as a host-side dailyinfo launchd task (Node/git live on the host). External cron or agent runtimes remain optional |
@@ -123,7 +123,7 @@ docker compose up -d
 |---------|---------|
 | `dailyinfo install` | Validate environment and create data directories |
 | `dailyinfo start` / `stop` / `restart` | Manage the development FreshRSS container |
-| `dailyinfo run` | Run all six pipelines |
+| `dailyinfo run` | Run all seven pipelines |
 | `dailyinfo run -p 1` | Pipeline 1: journal papers |
 | `dailyinfo run -p 2` | Pipeline 2: AI news |
 | `dailyinfo run -p 3` | Pipeline 3: arXiv CS.AI |
@@ -131,6 +131,7 @@ docker compose up -d
 | `dailyinfo run -p 5` | Pipeline 5: university notices |
 | `dailyinfo run -p 6` | Pipeline 6: OpenReview conference submissions |
 | `dailyinfo run -p 6 --source openreview_iclr_2027` | One conference source |
+| `dailyinfo run -p 7` | Pipeline 7: government funding notices (no Discord sink) |
 | `dailyinfo run -f all` | Force regeneration for all sources |
 | `dailyinfo push` | Push pending briefings to Discord and archive them |
 | `dailyinfo push -c conference` | Push only the conference review digest |
@@ -186,7 +187,7 @@ Production scheduling is owned by dailyinfo: the `scheduler` container reads `de
 | Timed `run` / `push` | dailyinfo `scheduler` container (default); external cron, myopenclaw, or agent runtime optional |
 | Timed Web publish | dailyinfo host launchd task (macOS default); systemd timer/cron on Linux |
 
-> Pipeline 6 (conference) is not yet part of `deploy/crontab.*`. Until the scheduler follow-up lands, run it manually with `dailyinfo run -p 6` and `dailyinfo push -c conference`, or add it to an external cron.
+> Pipeline 6 (conference) is not yet part of `deploy/crontab.*`. Until the scheduler follow-up lands, run it manually with `dailyinfo run -p 6` and `dailyinfo push -c conference`, or add it to an external cron. Pipeline 7 (funding) is scheduled at 04:45 and deliberately has no Discord sink: its canonical briefing is read through the MCP and published by the normal web-publish task.
 
 ## Documentation
 

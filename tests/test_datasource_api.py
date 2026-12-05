@@ -8,6 +8,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from conftest import fixture_path
+from sources_config import load_config
 
 DEFAULTS = {"lookback_hours": 24}
 
@@ -366,7 +367,7 @@ def test_dlut_recruitment_lookback_uses_fixed_clock(monkeypatch):
 
 def test_shuili_xuebao_config_sorts_by_updated():
     cfg_path = Path(__file__).parent.parent / "config" / "sources.json"
-    cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+    cfg = load_config(cfg_path)
     source = next(s for s in cfg["sources"] if s["name"] == "shuili_xuebao")
 
     assert "sort=updated" in source["url"]
@@ -375,7 +376,7 @@ def test_shuili_xuebao_config_sorts_by_updated():
 def test_jwrmd_config_filters_journal_articles():
     """JWRPM deposits non-article rows; the Crossref filter must drop them."""
     cfg_path = Path(__file__).parent.parent / "config" / "sources.json"
-    cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+    cfg = load_config(cfg_path)
     source = next(s for s in cfg["sources"] if s["name"] == "jwrmd")
 
     assert source["type"] == "api"

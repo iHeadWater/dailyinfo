@@ -28,7 +28,7 @@ uv sync --python python3 && uv pip install -e .
 dailyinfo install                # Validate .env + create workspace dirs + install deps
 
 # Run pipelines (idempotent - skips sources with today's briefing)
-dailyinfo run                    # All 6 pipelines
+dailyinfo run                    # All 7 pipelines
 dailyinfo run -p 1               # Pipeline 1: papers
 dailyinfo run -p 2               # Pipeline 2: AI news
 dailyinfo run -p 3               # Pipeline 3: arXiv
@@ -36,6 +36,7 @@ dailyinfo run -p 4               # Pipeline 4: code trending
 dailyinfo run -p 5               # Pipeline 5: university news
 dailyinfo run -p 6               # Pipeline 6: conference submissions
 dailyinfo run -p 6 --source openreview_iclr_2027  # One conference source
+dailyinfo run -p 7               # Pipeline 7: funding notices (no Discord sink)
 dailyinfo run -f all             # Force regenerate all sources
 dailyinfo run -f arxiv_cs_ai    # Force regenerate one source
 
@@ -87,7 +88,7 @@ uv run mkdocs serve              # Local preview
 
 ## Architecture
 
-### Six Pipelines
+### Seven Pipelines
 
 | Pipeline | Sources | Output |
 |----------|---------|--------|
@@ -97,6 +98,7 @@ uv run mkdocs serve              # Local preview
 | 4 | GitHub Trending (scrape), HuggingFace (API) | `code/` |
 | 5 | DLUT university sites (scrape + API) | `resource/` |
 | 6 | OpenReview submissions (ICLR 2027, ICML 2027, NeurIPS 2026) | `briefings/conference/` + `conference/conference.sqlite3` |
+| 7 | Government funding notices (NSFC / MOST via RSSHub; DLUT scidep detail pages) | `funding/` ledger + `briefings/funding/` + canonical `funding-YYYY-MM-DD` |
 
 Each pipeline is independent — a failure in one does not affect the others. Common processing logic (fetch → batch → AI → merge → save) is shared via `_process_regular_source()`.
 
@@ -107,6 +109,8 @@ Reviews use `details=replies` on the same submission page (no per-forum requests
 Each source must declare `reviews.rating_options`: ICLR 2027 is `1..4` (observed), ICML 2027 is `1..6` and NeurIPS 2026 is `1..10` (provisional, from the published review forms; verify against the live invitation when the venue opens). Without a scale, raw ratings are still stored but `paper_review_summary.rating_count` stays 0 and the derived signals are disabled. The review extractor also accepts `recommendation` and `overall_recommendation` when a venue names its score field that way.
 
 The optional AI layer is `conference_defaults.ai_briefing`: `enabled` (default true), `include_new_submissions` (default false, so a plain new submission stays in the deterministic listing), `max_events_per_briefing` and `max_batches_per_run` (cost caps), `max_tokens`, `max_review_chars`, `max_abstract_chars`, `max_reviews_per_paper`, `max_attempts`, and `seed_limit`. It is driven by the `events` table: `REVIEWS_CHANGED`, `DECISION_CHANGED`, `AUTHOR_RESPONSE_CHANGED`, status changes and similar events queue a paper; `PAPER_DISCOVERED` queues it only when `include_new_submissions` is true or the snapshot already carries public reviews. The first AI-enabled run seeds up to `seed_limit` papers that already have reviews or a decision. `render_pending_events()` calls the same `run_pipelines.call_ai` (DeepSeek primary, GLM fallback) and writes `{source}_ai_{batch_hash}.md`; a model failure splits the batch, retries the single event, and marks it `failed` after `max_attempts`. Failures never change the ingestion watermark. `conference_digest.py` turns those detailed files into the compact Discord digest, caching one-line summaries in `*.md.digest.json`; delivered detailed files and sidecars move to `pushed/conference/`.
+
+Pipeline 7 (funding) keeps a ledger at `$DAILYINFO_DATA_ROOT/funding/funding_notices.json` keyed by canonical notice URL. It re-renders **all unexpired notices every day** (day counts shrink until expiry) and only calls the model for URLs the ledger has not successfully extracted. `briefings/funding/funding_briefing_{DATE}.md` is the human-readable copy; the canonical `funding-{DATE}` bundle is what MCP and the web publisher read. It deliberately has **no Discord sink**. Extraction failures retry up to `MAX_EXTRACT_ATTEMPTS`; a first-extraction failure inserts a non-empty placeholder summary so the canonical bundle still validates. `funding_health.py` warns in the briefing after 3 consecutive successful-but-empty fetches, and after 3 consecutive fetch failures; a successful fetch resets both streaks, and entries for unsubscribed sources are dropped. SSO/CAS login links are never notice identities: they are skipped at collection and existing login-keyed ledger rows are dropped on the next run. The ledger also stores each notice's source publish date (`published`); an undated notice is live for 30 days from that date and is then excluded from the briefing, the canonical bundle and the MCP default view (the ledger keeps it, and `include_expired=true` still returns it), so a daily re-render cannot keep replaying month-old guides. The clock falls back to `first_seen` when the source date is missing or unparseable; failed or skipped extractions are never aged out, because their missing deadline was never learned. The read-only MCP exposes `dailyinfo_list_funding_notices` (generated mode only) with typed `deadline` / `days_left`; existing `list_briefings`/`get_briefing` also cover `categories=["funding"]`.
 
 ### Data Flow
 

@@ -15,7 +15,6 @@ Usage:
 """
 
 import os
-import json
 import subprocess
 import sys
 from datetime import datetime
@@ -35,11 +34,13 @@ from paths import (  # noqa: E402
     BRIEFINGS_DIR,
     CURRENT_ENV,
     FRESHRSS_DATA,
+    FUNDING_DIR,
     PUSHED_DIR,
     WORKSPACE_ROOT,
 )
 
 from clean_cache import clean_stale_cache  # noqa: E402
+from sources_config import load_config  # noqa: E402
 
 SCRIPTS_DIR = Path(__file__).parent.resolve()
 PROJECT_ROOT = SCRIPTS_DIR.parent
@@ -54,9 +55,9 @@ def _env_banner() -> str:
 
 
 CATEGORIES = ["papers", "ai_news", "code", "resource", "arxiv"]
-# Conference is ingest-only for now: it has briefings but no Discord/publication
-# category, so status shows it without adding it to push.
-STATUS_CATEGORIES = [*CATEGORIES, "conference"]
+# Conference is ingest-only: it has briefings but no Discord push category.
+# Funding is canonical (MCP/web) but also deliberately not a push category.
+STATUS_CATEGORIES = [*CATEGORIES, "conference", "funding"]
 
 
 def _python() -> str:
@@ -84,11 +85,15 @@ def _read_env_keys(keys: list[str]) -> dict[str, str]:
 
 
 def _ensure_workspace() -> None:
-    """Create ~/.myagentdata/dailyinfo/{freshrss/data,briefings/*,pushed/*}."""
+    """Create the data-root directories ``install`` promises to make."""
     FRESHRSS_DATA.mkdir(parents=True, exist_ok=True)
     for category in CATEGORIES:
         BRIEFINGS_DIR.joinpath(category).mkdir(parents=True, exist_ok=True)
         PUSHED_DIR.joinpath(category).mkdir(parents=True, exist_ok=True)
+    # Funding is canonical and Discord-free: no pushed/ directory, but its
+    # briefing directory and ledger/health directory must exist for MCP mounts.
+    BRIEFINGS_DIR.joinpath("funding").mkdir(parents=True, exist_ok=True)
+    FUNDING_DIR.mkdir(parents=True, exist_ok=True)
 
 
 # ---------------------------------------------------------------------------
@@ -260,10 +265,10 @@ def restart():
 @click.option(
     "--pipeline",
     "-p",
-    type=click.Choice(["1", "2", "3", "4", "5", "6", "all"]),
+    type=click.Choice(["1", "2", "3", "4", "5", "6", "7", "all"]),
     default="all",
     help="Pipeline to run: 1=papers, 2=ai_news, 3=arxiv, 4=code, 5=resource, "
-    "6=conference.",
+    "6=conference, 7=funding.",
 )
 @click.option(
     "-f",
@@ -314,7 +319,7 @@ def run(pipeline, force, sources):
     help=(
         "Comma-separated list of categories to push "
         "(e.g. 'papers,ai_news,code,resource' or 'weekly'). "
-        "Defaults to all five categories."
+        "Defaults to all configured push categories."
     ),
 )
 @click.option(
@@ -395,7 +400,7 @@ def resume(category, source):
     "-c",
     "--categories",
     default=None,
-    help="Comma-separated canonical categories. Defaults to all five.",
+    help="Comma-separated canonical categories. Defaults to all canonical categories.",
 )
 @click.option(
     "--force",
@@ -497,10 +502,8 @@ def logs():
 
 
 def _source_url(source_name: str) -> str:
-    """Resolve a configured source URL from config/sources.json."""
-    sources_path = PROJECT_ROOT / "config" / "sources.json"
-    with open(sources_path, encoding="utf-8") as f:
-        cfg = json.load(f)
+    """Resolve a configured source URL from the pack-aware config."""
+    cfg = load_config(PROJECT_ROOT / "config" / "sources.json", subscribed=False)
     for source in cfg.get("sources", []):
         if source.get("name") == source_name:
             return source.get("url", "")

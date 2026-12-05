@@ -20,6 +20,7 @@ services:
       DAILYINFO_MCP_HOST: 0.0.0.0
       DAILYINFO_MCP_PORT: "8768"
       DAILYINFO_MCP_DATA_ROOT: /data
+      DAILYINFO_MCP_FUNDING_DIR: /data/funding
       DAILYINFO_MCP_KEYS_FILE: /run/secrets/dailyinfo/keys.json
       DAILYINFO_MCP_SINKS: discord
       DAILYINFO_MCP_VISIBILITY: "${DAILYINFO_MCP_VISIBILITY:-delivered}"
@@ -34,6 +35,13 @@ services:
       - type: bind
         source: ${DAILYINFO_DATA_ROOT:?Set the existing DailyInfo data root}/deliveries
         target: /data/deliveries
+        read_only: true
+        bind:
+          create_host_path: false
+      # Funding ledger + source health; generated-only, no delivery records.
+      - type: bind
+        source: ${DAILYINFO_DATA_ROOT:?Set the existing DailyInfo data root}/funding
+        target: /data/funding
         read_only: true
         bind:
           create_host_path: false

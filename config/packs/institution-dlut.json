@@ -1,0 +1,354 @@
+{
+  "pack": "institution/dlut",
+  "level": "institution",
+  "disciplines": [
+    "工学"
+  ],
+  "provenance": "bulk-migrated from config/sources.json on 2026-11-29; note/verified_at were filled mechanically and still need a human re-verification pass",
+  "sources": [
+    {
+      "name": "dlut_zhxw",
+      "display_name": "大连理工大学 - 综合新闻",
+      "category": "resource",
+      "enabled": false,
+      "news_group": "dlut_news",
+      "section": "综合新闻",
+      "url": "https://news.dlut.edu.cn/zhxw.htm",
+      "base_url": "https://news.dlut.edu.cn/",
+      "selector": "li.bg-mask",
+      "fields": {
+        "title": "h4 a.l2",
+        "url": "h4 a[href]",
+        "date_day": "time > span",
+        "date_ym": "time"
+      },
+      "date_format": "dlut_news",
+      "max_items": 10,
+      "type": "scrape",
+      "note": "大连理工大学 - 综合新闻",
+      "verified_at": "2026-11-29"
+    },
+    {
+      "name": "dlut_rcpy",
+      "display_name": "大连理工大学 - 人才培养",
+      "category": "resource",
+      "enabled": false,
+      "news_group": "dlut_news",
+      "section": "人才培养",
+      "url": "https://news.dlut.edu.cn/rcpy.htm",
+      "base_url": "https://news.dlut.edu.cn/",
+      "selector": "li.bg-mask",
+      "fields": {
+        "title": "h4 a.l2",
+        "url": "h4 a[href]",
+        "date_day": "time > span",
+        "date_ym": "time"
+      },
+      "date_format": "dlut_news",
+      "max_items": 10,
+      "type": "scrape",
+      "note": "大连理工大学 - 人才培养",
+      "verified_at": "2026-11-29"
+    },
+    {
+      "name": "dlut_xsky",
+      "display_name": "大连理工大学 - 学术科研",
+      "category": "resource",
+      "enabled": false,
+      "news_group": "dlut_news",
+      "section": "学术科研",
+      "url": "https://news.dlut.edu.cn/xsky.htm",
+      "base_url": "https://news.dlut.edu.cn/",
+      "selector": "li.bg-mask",
+      "fields": {
+        "title": "h4 a.l2",
+        "url": "h4 a[href]",
+        "date_day": "time > span",
+        "date_ym": "time"
+      },
+      "date_format": "dlut_news",
+      "max_items": 10,
+      "type": "scrape",
+      "note": "大连理工大学 - 学术科研",
+      "verified_at": "2026-11-29"
+    },
+    {
+      "name": "dlut_hzjl",
+      "display_name": "大连理工大学 - 合作交流",
+      "category": "resource",
+      "enabled": false,
+      "news_group": "dlut_news",
+      "section": "合作交流",
+      "url": "https://news.dlut.edu.cn/hzjl.htm",
+      "base_url": "https://news.dlut.edu.cn/",
+      "selector": "li.bg-mask",
+      "fields": {
+        "title": "h4 a.l2",
+        "url": "h4 a[href]",
+        "date_day": "time > span",
+        "date_ym": "time"
+      },
+      "date_format": "dlut_news",
+      "max_items": 10,
+      "type": "scrape",
+      "note": "大连理工大学 - 合作交流",
+      "verified_at": "2026-11-29"
+    },
+    {
+      "name": "dlut_yxfc",
+      "display_name": "大连理工大学 - 一线风采",
+      "category": "resource",
+      "enabled": false,
+      "news_group": "dlut_news",
+      "section": "一线风采",
+      "url": "https://news.dlut.edu.cn/yxfc.htm",
+      "base_url": "https://news.dlut.edu.cn/",
+      "selector": "li.bg-mask",
+      "fields": {
+        "title": "h4 a.l2",
+        "url": "h4 a[href]",
+        "date_day": "time > span",
+        "date_ym": "time"
+      },
+      "date_format": "dlut_news",
+      "max_items": 10,
+      "type": "scrape",
+      "note": "大连理工大学 - 一线风采",
+      "verified_at": "2026-11-29"
+    },
+    {
+      "name": "dlut_sche",
+      "display_name": "大连理工大学 - 建设工程学院",
+      "category": "resource",
+      "enabled": false,
+      "news_group": "dlut_news",
+      "section": "学院动态",
+      "url": "http://sche.dlut.edu.cn",
+      "base_url": "http://sche.dlut.edu.cn/",
+      "selector": "div.sublist ul > li",
+      "fields": {
+        "title": "a",
+        "url": "a[href]",
+        "date": "span.date"
+      },
+      "date_format": "standard",
+      "max_items": 10,
+      "type": "scrape",
+      "note": "大连理工大学 - 建设工程学院",
+      "verified_at": "2026-11-29"
+    },
+    {
+      "name": "dlut_futureschool",
+      "display_name": "大连理工大学 - 未来技术学院",
+      "category": "resource",
+      "enabled": false,
+      "news_group": "dlut_news",
+      "section": "学院动态",
+      "url": "http://futureschool.dlut.edu.cn",
+      "base_url": "http://futureschool.dlut.edu.cn/",
+      "selector": "div.list ul > li",
+      "fields": {
+        "title": "div.name",
+        "url": "a[href]",
+        "date": "div.time"
+      },
+      "date_format": "dlut_future",
+      "max_items": 10,
+      "type": "scrape",
+      "note": "大连理工大学 - 未来技术学院",
+      "verified_at": "2026-11-29"
+    },
+    {
+      "name": "dlut_scidep",
+      "display_name": "大连理工大学 - 科学技术研究院",
+      "category": "funding",
+      "enabled": true,
+      "news_group": "dlut_notices",
+      "section": "科研项目申报",
+      "url": "http://scidep.dlut.edu.cn/zytz.htm",
+      "base_url": "http://scidep.dlut.edu.cn/",
+      "selector": "ul.tz-ul > li",
+      "fields": {
+        "title": "div.tz-ul-tt",
+        "url": "a[href]",
+        "date": "div.tz-ul-date"
+      },
+      "date_format": "dlut_scidep",
+      "lookback_hours": 720,
+      "max_items": 20,
+      "type": "scrape",
+      "fetch_detail": true,
+      "note": "大连理工大学 - 科学技术研究院",
+      "verified_at": "2026-11-29"
+    },
+    {
+      "name": "dlut_gs",
+      "display_name": "大连理工大学 - 研究生院通知",
+      "category": "resource",
+      "enabled": true,
+      "news_group": "dlut_notices",
+      "section": "研究生通知",
+      "url": "http://gs.dlut.edu.cn/yjspy/pygcguan_li/zytz.htm",
+      "base_url": "http://gs.dlut.edu.cn/",
+      "date_format": "standard",
+      "lookback_hours": 720,
+      "max_items": 20,
+      "include_keywords": [
+        "报名",
+        "申请",
+        "申报",
+        "项目",
+        "答辩",
+        "学籍",
+        "培养",
+        "交换",
+        "留学",
+        "公派",
+        "免修",
+        "评教",
+        "图像采集",
+        "考试",
+        "招生",
+        "录取"
+      ],
+      "exclude_keywords": [
+        "值班",
+        "放假"
+      ],
+      "type": "scrape",
+      "note": "大连理工大学 - 研究生院通知",
+      "verified_at": "2026-11-29"
+    },
+    {
+      "name": "dlut_teach",
+      "display_name": "大连理工大学 - 教务处通知",
+      "category": "resource",
+      "enabled": true,
+      "news_group": "dlut_notices",
+      "section": "教学通知",
+      "url": "https://teach.dlut.edu.cn/zhongyaotonggao/list.jsp?urltype=tree.TreeTempUrl&wbtreeid=1016",
+      "base_url": "https://teach.dlut.edu.cn/",
+      "date_format": "standard",
+      "lookback_hours": 720,
+      "max_items": 20,
+      "include_keywords": [
+        "申报",
+        "申请",
+        "基金",
+        "项目",
+        "奖励",
+        "教学成果",
+        "教改",
+        "教材",
+        "课程资源",
+        "竞赛",
+        "大赛",
+        "培训",
+        "留学",
+        "交换",
+        "报名",
+        "征集"
+      ],
+      "exclude_keywords": [
+        "转专业",
+        "评教",
+        "四六级",
+        "新生",
+        "本科生",
+        "大学生",
+        "试卷",
+        "公示",
+        "图像采集",
+        "放假",
+        "值班"
+      ],
+      "type": "scrape",
+      "note": "大连理工大学 - 教务处通知",
+      "verified_at": "2026-11-29"
+    },
+    {
+      "name": "dlut_recruitment",
+      "display_name": "大连理工大学 - 招聘信息",
+      "category": "resource",
+      "enabled": true,
+      "url": "https://job.dlut.edu.cn/f/recruitmentinfo/ajax_frontRecruitinfo",
+      "list_url": "https://job.dlut.edu.cn/frontpage/dlut/html/recruitmentinfoList.html",
+      "method": "POST",
+      "params": {
+        "pageNo": 1,
+        "pageSize": 20,
+        "positionType": "1"
+      },
+      "extract": {
+        "fields": {
+          "title": "title",
+          "date": "startTime",
+          "deadline": "endTime"
+        }
+      },
+      "paginate": true,
+      "max_items": 100,
+      "max_articles_per_batch": 20,
+      "prompt_template": "recruitment",
+      "type": "api",
+      "note": "大连理工大学 - 招聘信息",
+      "verified_at": "2026-11-29"
+    },
+    {
+      "name": "dlut_internship",
+      "display_name": "大连理工大学 - 实习信息",
+      "category": "resource",
+      "enabled": true,
+      "url": "https://job.dlut.edu.cn/f/recruitmentinfo/ajax_frontRecruitinfo",
+      "list_url": "https://job.dlut.edu.cn/frontpage/dlut/html/newsList.html",
+      "method": "POST",
+      "params": {
+        "pageNo": 1,
+        "pageSize": 20,
+        "positionType": "2"
+      },
+      "extract": {
+        "fields": {
+          "title": "title",
+          "date": "startTime",
+          "deadline": "endTime"
+        }
+      },
+      "paginate": true,
+      "max_items": 100,
+      "max_articles_per_batch": 20,
+      "prompt_template": "recruitment",
+      "type": "api",
+      "note": "大连理工大学 - 实习信息",
+      "verified_at": "2026-11-29"
+    },
+    {
+      "name": "dlut_transfer_recruitment",
+      "display_name": "大连理工大学 - 选调生",
+      "category": "resource",
+      "enabled": true,
+      "url": "https://job.dlut.edu.cn/f/recruitmentinfo/ajax_frontRecruitinfo",
+      "list_url": "https://job.dlut.edu.cn/frontpage/dlut/html/newsList.html",
+      "method": "POST",
+      "params": {
+        "pageNo": 1,
+        "pageSize": 20,
+        "positionType": "3"
+      },
+      "extract": {
+        "fields": {
+          "title": "title",
+          "date": "startTime",
+          "deadline": "endTime"
+        }
+      },
+      "paginate": true,
+      "max_items": 100,
+      "max_articles_per_batch": 20,
+      "prompt_template": "recruitment",
+      "type": "api",
+      "note": "大连理工大学 - 选调生",
+      "verified_at": "2026-11-29"
+    }
+  ]
+}

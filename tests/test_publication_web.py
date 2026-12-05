@@ -123,7 +123,15 @@ def _git_repo(tmp_path):
     return repo, remote
 
 
-def _config(repo, remote, *, validation_commands=(), lock_path=None, window_days=7):
+def _config(
+    repo,
+    remote,
+    *,
+    validation_commands=(),
+    lock_path=None,
+    window_days=7,
+    run_lock_timeout_seconds=600.0,
+):
     return WebPublishConfig(
         repo_path=repo,
         expected_remote=str(remote),
@@ -131,6 +139,7 @@ def _config(repo, remote, *, validation_commands=(), lock_path=None, window_days
         validation_commands=validation_commands,
         lock_path=lock_path,
         window_days=window_days,
+        run_lock_timeout_seconds=run_lock_timeout_seconds,
     )
 
 
@@ -161,7 +170,9 @@ def _commit_count(repo):
     return int(_git(repo, "rev-list", "--count", "HEAD").stdout.strip())
 
 
-@pytest.mark.parametrize("category", ["papers", "ai_news", "code", "resource", "arxiv"])
+@pytest.mark.parametrize(
+    "category", ["papers", "ai_news", "code", "resource", "arxiv", "funding"]
+)
 def test_web_representation_is_deterministic_and_maps_all_categories(category):
     bundle = _bundle(category, source_published_at=None)
     item_text = serialize_web_item(bundle.items[0])
@@ -174,6 +185,39 @@ def test_web_representation_is_deterministic_and_maps_all_categories(category):
     assert f"category: {category}" not in item_text
     assert f'category: "{category}"' in item_text
     assert f'id: "{bundle.briefing.id}"' in briefing_text
+
+
+def test_web_publish_defaults_cover_every_canonical_category():
+    import publish_to_web
+    from publication.models import CANONICAL_CATEGORIES
+
+    assert publish_to_web._parse_categories(None) == list(CANONICAL_CATEGORIES)
+    assert "funding" in CANONICAL_CATEGORIES
+
+
+def test_web_publish_allows_markdown_hard_line_breaks(tmp_path):
+    """Canonical briefing Markdown uses two trailing spaces for hard breaks.
+
+    The funding notices emit ``"  \\n"`` on every detail line; git's default
+    whitespace lint rejected the staged content ("trailing whitespace") and
+    every funding Web publication failed. Only that rule is disabled.
+    """
+    repo, remote = _git_repo(tmp_path)
+    body = (
+        "# 申报与截止\n\n"
+        "- [申报指南] 示例通知  \n"
+        "   截止 2027-01-10（剩 40 天） · example  \n"
+        "   [原文](https://example.com/notice)"
+    )
+    publication_store = PublicationStore(tmp_path / "publications")
+    bundle = publication_store.save(_bundle("funding", body=body)).bundle
+    publisher = _publisher(tmp_path, repo, remote, store=publication_store)
+    delivery_store = DeliveryStateStore(tmp_path / "deliveries")
+    coordinator = DeliveryCoordinator(delivery_store, clock=lambda: NOW)
+
+    result = coordinator.publish(bundle, publisher)
+
+    assert result.status == "success"
 
 
 def test_web_publisher_creates_noop_and_mutable_update_without_duplicate_commit(
@@ -624,6 +668,125 @@ def test_web_publisher_lock_fails_closed_without_touching_checkout(tmp_path):
     assert not (repo / "src/content").exists()
 
 
+def test_publish_script_does_not_touch_delivery_when_another_run_holds_the_lock(
+    tmp_path, capsys
+):
+    """A second entry point must wait before begin_attempt, never record a failure.
+
+    2026-12-02: the 07:45 self-check and a manual re-publish overlapped.  Both
+    wrote a pending attempt; the loser's failure then made the winner's
+    record_result fail with "no matching pending attempt".
+    """
+    import publish_to_web
+
+    repo, remote = _git_repo(tmp_path)
+    store = PublicationStore(tmp_path / "publications")
+    bundle = store.save(_bundle()).bundle
+    delivery = DeliveryStateStore(tmp_path / "deliveries")
+    publisher = WebPublisher(
+        _config(
+            repo,
+            remote,
+            lock_path=tmp_path / "publish.lock",
+            run_lock_timeout_seconds=0.1,
+        ),
+        publication_store=store,
+    )
+
+    held = publisher.run_lock()
+    held.__enter__()
+    try:
+        code = publish_to_web.main(
+            bundle.briefing.date.isoformat(),
+            ["papers"],
+            publication_store=store,
+            delivery_store=delivery,
+            publisher=publisher,
+        )
+    finally:
+        held.__exit__(None, None, None)
+
+    assert code == 1
+    assert "no delivery state" in capsys.readouterr().out
+    assert delivery.load(bundle.briefing.id, "web") is None
+    assert _commit_count(repo) == 1
+
+
+def test_publish_script_reports_a_relist_failure_without_a_traceback(tmp_path, capsys):
+    import publish_to_web
+
+    repo, remote = _git_repo(tmp_path)
+    store = PublicationStore(tmp_path / "publications")
+    bundle = store.save(_bundle()).bundle
+    delivery = DeliveryStateStore(tmp_path / "deliveries")
+    publisher = WebPublisher(
+        _config(repo, remote, lock_path=tmp_path / "publish.lock"),
+        publication_store=store,
+    )
+    original = store.list_briefings
+    calls = []
+
+    def flaky(*args, **kwargs):
+        calls.append(1)
+        if len(calls) > 1:
+            raise OSError("store disappeared")
+        return original(*args, **kwargs)
+
+    store.list_briefings = flaky
+
+    code = publish_to_web.main(
+        bundle.briefing.date.isoformat(),
+        ["papers"],
+        publication_store=store,
+        delivery_store=delivery,
+        publisher=publisher,
+    )
+
+    assert code == 1
+    assert "Web publication failed" in capsys.readouterr().out
+    assert delivery.load(bundle.briefing.id, "web") is None
+
+
+def test_publish_script_waits_then_publishes_after_the_lock_is_released(tmp_path):
+    import threading
+
+    import publish_to_web
+
+    repo, remote = _git_repo(tmp_path)
+    store = PublicationStore(tmp_path / "publications")
+    bundle = store.save(_bundle()).bundle
+    delivery = DeliveryStateStore(tmp_path / "deliveries")
+    publisher = WebPublisher(
+        _config(
+            repo,
+            remote,
+            lock_path=tmp_path / "publish.lock",
+            run_lock_timeout_seconds=2.0,
+        ),
+        publication_store=store,
+    )
+
+    held = publisher.run_lock()
+    held.__enter__()
+    timer = threading.Timer(0.2, lambda: held.__exit__(None, None, None))
+    timer.start()
+    try:
+        code = publish_to_web.main(
+            bundle.briefing.date.isoformat(),
+            ["papers"],
+            publication_store=store,
+            delivery_store=delivery,
+            publisher=publisher,
+        )
+    finally:
+        timer.cancel()
+
+    assert code == 0
+    assert _commit_count(repo) == 2
+    state = delivery.load(bundle.briefing.id, "web")
+    assert state is not None and state.status == "success"
+
+
 def test_web_publisher_rejects_item_category_identity_migration(tmp_path):
     repo, remote = _git_repo(tmp_path)
     shared_id = "shared-stable-item"
@@ -1023,3 +1186,31 @@ def test_publish_script_ignores_legacy_only_files(tmp_path):
         )
         == 0
     )
+
+
+@pytest.mark.parametrize("timeout", [0, -1, True])
+def test_web_config_rejects_a_non_positive_run_lock_timeout(tmp_path, timeout):
+    with pytest.raises(ValueError, match="run_lock_timeout_seconds"):
+        WebPublishConfig(repo_path=tmp_path, run_lock_timeout_seconds=timeout)
+
+
+def test_publish_lock_release_is_best_effort(tmp_path, monkeypatch):
+    """A failed unlock must not turn a completed publish into a false failure."""
+    import fcntl
+
+    lock = _PublishLock(tmp_path / "lock")
+    lock.__enter__()
+    real_flock = fcntl.flock
+
+    def flaky(fd, operation):
+        if operation == fcntl.LOCK_UN:
+            raise OSError("unlock failed")
+        return real_flock(fd, operation)
+
+    monkeypatch.setattr(fcntl, "flock", flaky)
+
+    lock.__exit__(None, None, None)
+
+    assert lock._handle is None
+    with _PublishLock(tmp_path / "lock"):
+        pass

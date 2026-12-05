@@ -28,7 +28,7 @@ import requests
 
 from conference_store import ConferenceStore
 from conference_sync import sync_source
-from datasource import DataSource, RSSDataSource, build_feed_url_map
+from datasource import DataSource, RSSDataSource, build_feed_url_map, fetch_detail_text
 from logsafe import http_error_detail, one_line
 from openreview_provider import (
     OpenReviewRuntime,
@@ -61,6 +61,7 @@ from publication.pipeline import (
     structured_entries,
     structured_prompt,
 )
+from sources_config import load_config
 
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CONFIG_DIR = os.path.join(PROJECT_ROOT, "config")
@@ -211,10 +212,11 @@ _DEEP_CONTENT_MAX_TOKENS = 64000
 
 _BACKOFF_SECONDS = (2, 5, 10)
 
-# The required structured response can exceed the old 1200-token ceiling.
-# ``max_tokens`` is the completion budget (not the input prompt length) for
-# this OpenAI-compatible API: the canonical publication paths use this value,
-# while the older pipeline paths keep their own tuned per-pipeline budgets.
+# The required structured response can exceed the former ``call_ai`` default
+# of 1200 tokens. ``max_tokens`` is the completion budget (not the input
+# prompt length) for this OpenAI-compatible API and is now mandatory at every
+# call site, so reasoning-heavy prompts must choose a budget that covers their
+# thinking tokens instead of silently inheriting a too-small one.
 DEFAULT_AI_OUTPUT_TOKENS = 4000
 
 
@@ -328,11 +330,15 @@ _GLM_KEY_CACHE: str | None = None
 def call_ai(
     prompt: str,
     model: str = "deepseek-flash",
-    max_tokens: int = 1200,
     *,
+    max_tokens: int,
     fallback_model: str | None = None,
 ) -> str:
     """Call DeepSeek API with retries, falling back to Zhipu GLM.
+
+    ``max_tokens`` is mandatory: reasoning models bill their thinking tokens
+    against it, so a caller that forgets it must fail loudly instead of
+    inheriting a budget that may be spent before any content is emitted.
 
     Strategy: 3 attempts on the primary model via DeepSeek API with
     exponential backoff (2s / 5s / 10s), then up to 2 attempts on
@@ -725,8 +731,7 @@ def _has_real_briefing_today(name: str, category: str) -> bool:
 
 
 def _load_sources() -> tuple[dict, dict, dict]:
-    with open(SOURCES_JSON) as f:
-        cfg = json.load(f)
+    cfg = load_config(SOURCES_JSON)
     return cfg, cfg.get("defaults", {}), cfg.get("prompt_templates", {})
 
 
@@ -2544,17 +2549,305 @@ def run_pipeline_conference() -> int:
 
 
 # =====================================================================
+# PIPELINE 7: Government funding notices (issue #102)
+# =====================================================================
+_FUNDING_MAX_EXTRACTIONS_PER_RUN = 20
+
+
+def _funding_sources(cfg: dict) -> list[dict]:
+    return [
+        source
+        for source in _filter_sources(cfg, "funding", "rss", "scrape", "api")
+        if not SOURCE_FILTER or source.get("name") in SOURCE_FILTER
+    ]
+
+
+def _funding_health_state() -> dict:
+    from funding_health import HealthError, load_state
+
+    try:
+        return load_state()
+    except HealthError as exc:
+        log(f"  [WARN] {one_line(str(exc), '')}; resetting funding source health")
+        return {}
+
+
+def _funding_ledger_snapshot() -> dict:
+    from funding_ledger import LedgerError, load_ledger
+
+    try:
+        return load_ledger()
+    except LedgerError as exc:
+        # Restarting from an empty ledger would re-call the model for every
+        # notice and lose first_seen, the exact failure this file prevents.
+        raise RuntimeError(one_line(str(exc), "")) from exc
+
+
+def _funding_open_freshrss(cfg: dict, sources: list[dict], health: dict):
+    from funding_health import record_failure
+
+    rss_sources = [source for source in sources if source.get("type") == "rss"]
+    if not rss_sources:
+        return None, {}, {}, [], health
+    db = None
+    try:
+        db = sqlite3.connect(FRESHRSS_DB, timeout=30)
+        db.row_factory = sqlite3.Row
+        for name in _ensure_rss_subscriptions(cfg, db, "funding"):
+            log(f"  subscribed {name} -> FreshRSS")
+        full_map, base_map = build_feed_url_map(db)
+        return db, full_map, base_map, [], health
+    except Exception as exc:
+        if db is not None:
+            db.close()
+        message = one_line(str(exc), "")
+        log(f"  [WARN] funding RSS sources skipped: {message}")
+        for source in rss_sources:
+            health = record_failure(health, str(source.get("name") or "?"), DATE)
+        return (
+            None,
+            {},
+            {},
+            [
+                f"{source.get('name')}: cannot open the FreshRSS DB ({message})"
+                for source in rss_sources
+            ],
+            health,
+        )
+
+
+def _funding_fetch_source(
+    source_cfg: dict,
+    defaults: dict,
+    db,
+    full_map: dict,
+    base_map: dict,
+    ledger_snapshot: dict,
+) -> tuple[list[dict], str | None, list[str]]:
+    from funding_pipeline import needs_extraction
+    from publication.identity import canonicalize_source_url
+    from url_guards import is_login_url
+
+    name = str(source_cfg.get("name") or "?")
+    log(f"  {name}...")
+    try:
+        ds = DataSource.create(
+            source_cfg, defaults, db=db, full_map=full_map, base_map=base_map
+        )
+        source_items = ds.fetch()
+    except Exception as exc:
+        message = one_line(str(exc), "")
+        log(f"    fetch failed: {message}")
+        return [], f"{name}: fetch failed: {message}", []
+
+    log(f"    {len(source_items)} item(s)")
+    items = []
+    detail_failures: list[str] = []
+    for item in source_items:
+        if not item.url:
+            continue
+        canonical_url = canonicalize_source_url(item.url)
+        if is_login_url(canonical_url):
+            # A nav link paired with a notice title: never fetch the login
+            # page, and let collect_items keep it out of the ledger.
+            log(f"    skipped login link: {one_line(item.url, '')}")
+            continue
+        content = item.content or ""
+        if source_cfg.get("fetch_detail") and needs_extraction(
+            ledger_snapshot.get(canonical_url)
+        ):
+            try:
+                content = fetch_detail_text(item.url)
+            except Exception as exc:
+                detail = one_line(str(exc), "")
+                log(f"    [WARN] detail fetch failed for {item.url}: {detail}")
+                content = ""
+                detail_failures.append(canonical_url)
+        items.append(
+            {
+                "url": item.url,
+                "title": item.title,
+                "date": item.date,
+                "source": name,
+                "content": content,
+            }
+        )
+    return items, None, detail_failures
+
+
+def _funding_save_run(
+    items: list[dict], health: dict, extract, detail_failures: list[str]
+):
+    from funding_ledger import (
+        MAX_EXTRACT_ATTEMPTS,
+        count_stale_undated,
+        ledger_lock,
+        load_ledger,
+        save_ledger,
+    )
+    from funding_pipeline import prepare_run
+
+    with ledger_lock():
+        run = prepare_run(
+            load_ledger(),
+            items,
+            DATE,
+            extract=extract,
+            max_extractions=_FUNDING_MAX_EXTRACTIONS_PER_RUN,
+            health_state=health,
+            detail_failures=detail_failures,
+        )
+        if run.dropped_login_urls:
+            shown = ", ".join(one_line(url, "") for url in run.dropped_login_urls[:3])
+            more = (
+                ""
+                if len(run.dropped_login_urls) <= 3
+                else f" (+{len(run.dropped_login_urls) - 3} more)"
+            )
+            log(
+                f"  dropped {len(run.dropped_login_urls)} login URL record(s) "
+                f"from the ledger: {shown}{more}"
+            )
+        save_ledger(run.ledger)
+    stale = count_stale_undated(run.ledger, DATE)
+    if stale:
+        log(f"  {stale} undated notice(s) aged out of the briefing")
+    save("funding", f"funding_briefing_{DATE}.md", run.full_markdown)
+    failed = [
+        record
+        for record in run.ledger.values()
+        if isinstance(record, dict) and record.get("extract_status") == "failed"
+    ]
+    if failed:
+        errors = sorted(
+            {str(record.get("extract_error") or "unknown") for record in failed}
+        )
+        retryable = [
+            record
+            for record in failed
+            if int(record.get("extract_attempts") or 0) < MAX_EXTRACT_ATTEMPTS
+        ]
+        log(
+            f"  [WARN] {len(failed)} notice(s) failed extraction "
+            f"({', '.join(errors)}); {len(retryable)} will be retried"
+        )
+    log(f"  {len(run.ledger)} notice(s) tracked; {run.calls} model call(s)")
+    return run
+
+
+def _funding_finalize(run, failures: list[str]) -> None:
+    published_ids = _published_item_ids("funding")
+    collector = PublicationRunCollector("funding", known_item_ids=published_ids)
+    collector.add(collector.take_new(run.results))
+    body = run.full_markdown if not published_ids else run.new_markdown
+    collector.add_body(body, source_name="funding")
+    for failure in failures:
+        collector.add_failure(failure)
+    _finalize_category_publication("funding", collector)
+
+
+def run_pipeline_funding() -> int:
+    """Collect funding notices, keep the ledger, and write the daily briefing.
+
+    Discord is deliberately not a sink: the canonical bundle is read by the
+    MCP, and the ordinary web publish path picks the category up.
+    """
+    from funding_health import record_failure, record_result, save_state as save_health
+
+    log("=== Pipeline 7: Funding notices ===")
+    cfg, defaults, templates = _load_sources()
+    sources = _funding_sources(cfg)
+    if not sources:
+        log("  no enabled funding sources")
+        return 0
+
+    template = str(templates.get("funding_notice") or "")
+    model = str(defaults.get("model") or "")
+
+    def extract(body: str):
+        from funding_notice import extract_notice
+
+        return extract_notice(body, model=model, template=template)
+
+    health = _funding_health_state()
+    ledger_snapshot = _funding_ledger_snapshot()
+    db, full_map, base_map, failures, health = _funding_open_freshrss(
+        cfg, sources, health
+    )
+    items: list[dict] = []
+    detail_failures: list[str] = []
+    try:
+        for source_cfg in sources:
+            if source_cfg.get("type") == "rss" and db is None:
+                continue
+            source_items, failure, source_detail_failures = _funding_fetch_source(
+                source_cfg, defaults, db, full_map, base_map, ledger_snapshot
+            )
+            if failure is not None:
+                failures.append(failure)
+                health = record_failure(
+                    health, str(source_cfg.get("name") or "?"), DATE
+                )
+                continue
+            health = record_result(
+                health, str(source_cfg.get("name") or "?"), len(source_items), DATE
+            )
+            items.extend(source_items)
+            detail_failures.extend(source_detail_failures)
+    finally:
+        if db is not None:
+            db.close()
+
+    # Prune against every configured funding source, not the SOURCE_FILTERed or
+    # enabled subset: a targeted run must not erase other sources' streaks.
+    active = {
+        str(source.get("name") or "?")
+        for source in cfg.get("sources", [])
+        if source.get("category") == "funding"
+    }
+    health = {name: entry for name, entry in health.items() if name in active}
+    try:
+        save_health(health)
+    except Exception as exc:
+        log(f"  [WARN] cannot save funding source health: {one_line(str(exc), '')}")
+
+    run = _funding_save_run(items, health, extract, detail_failures)
+    _funding_finalize(run, failures)
+
+    if failures:
+        raise RuntimeError("funding sources failed: " + "; ".join(failures))
+    return 1
+
+
+# =====================================================================
 # Main
 # =====================================================================
+PIPELINE_IDS = (1, 2, 3, 4, 5, 6, 7)
+DEFAULT_PIPELINES = PIPELINE_IDS
+
+
+def pipeline_registry() -> dict[int, object]:
+    """Build the registry on each call so monkeypatching a pipeline works."""
+    return {
+        1: run_pipeline_papers,
+        2: run_pipeline_ai_news,
+        3: run_pipeline_arxiv,
+        4: run_pipeline_code,
+        5: run_pipeline_resource,
+        6: run_pipeline_conference,
+        7: run_pipeline_funding,
+    }
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="DailyInfo Pipeline Runner")
     parser.add_argument(
         "--pipeline",
         type=int,
-        choices=[1, 2, 3, 4, 5, 6],
+        choices=[1, 2, 3, 4, 5, 6, 7],
         help=(
             "Run specific pipeline: 1=papers, 2=ai_news, 3=arxiv, "
-            "4=code, 5=resource, 6=conference. Default: all"
+            "4=code, 5=resource, 6=conference, 7=funding. Default: all"
         ),
     )
     parser.add_argument(
@@ -2596,15 +2889,8 @@ def main() -> int:
     log(f"Project root: {PROJECT_ROOT}")
     log(f"Briefings dir: {BRIEFINGS_DIR}")
 
-    pipelines = {
-        1: run_pipeline_papers,
-        2: run_pipeline_ai_news,
-        3: run_pipeline_arxiv,
-        4: run_pipeline_code,
-        5: run_pipeline_resource,
-        6: run_pipeline_conference,
-    }
-    to_run = [args.pipeline] if args.pipeline else [1, 2, 3, 4, 5, 6]
+    pipelines = pipeline_registry()
+    to_run = [args.pipeline] if args.pipeline else list(DEFAULT_PIPELINES)
     total_saved = 0
     failed_pipelines = 0
 
@@ -2619,7 +2905,15 @@ def main() -> int:
             traceback.print_exc()
 
     log("=== Summary ===")
-    for d in ["papers", "ai_news", "code", "resource", "arxiv", "conference"]:
+    for d in [
+        "papers",
+        "ai_news",
+        "code",
+        "resource",
+        "arxiv",
+        "conference",
+        "funding",
+    ]:
         path = BRIEFINGS_DIR / d
         if path.exists():
             files = [f.name for f in sorted(path.iterdir()) if DATE in f.name]

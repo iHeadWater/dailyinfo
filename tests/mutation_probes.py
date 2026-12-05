@@ -1534,6 +1534,555 @@ PROBES: tuple[Probe, ...] = (
             "::test_dlut_gs_parses_notices_and_applies_keyword_filter"
         ),
     ),
+    Probe(
+        # Funding must run by default, or the whole feature stays dark.
+        label="pipeline 7 is registered and runs by default",
+        path="scripts/run_pipelines.py",
+        old="    7: run_pipeline_funding,",
+        new="    7: run_pipeline_conference,",
+        test="tests/test_run_pipelines.py::test_pipeline_registry_includes_funding",
+    ),
+    Probe(
+        # Discord is deliberately not a funding sink.
+        label="funding never becomes a Discord push category",
+        path="scripts/push_to_discord.py",
+        old=(
+            'DAILY_CATEGORIES = ["papers", "ai_news", "code", '
+            '"resource", "arxiv", "conference"]'
+        ),
+        new=(
+            'DAILY_CATEGORIES = ["papers", "ai_news", "code", '
+            '"resource", "arxiv", "conference", "funding"]'
+        ),
+        test="tests/test_cli.py::test_funding_is_not_a_discord_push_category",
+    ),
+    Probe(
+        # Without the cap, one permanently unparseable page would be retried
+        # on every run forever.
+        label="failed extractions retry only up to the attempt limit",
+        path="scripts/funding_ledger.py",
+        old='if status == "ok" or attempts >= MAX_EXTRACT_ATTEMPTS:',
+        new='if status == "ok":',
+        test="tests/test_funding_ledger.py::test_retry_stops_after_the_attempt_limit",
+    ),
+    Probe(
+        # Two shared locks would both succeed and the read-modify-write would
+        # interleave.
+        label="the ledger lock is exclusive",
+        path="scripts/funding_ledger.py",
+        old="fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)",
+        new="fcntl.flock(handle.fileno(), fcntl.LOCK_SH | fcntl.LOCK_NB)",
+        test="tests/test_funding_ledger.py::test_the_ledger_lock_blocks_a_second_writer",
+    ),
+    Probe(
+        label="a zero-result streak raises the source-health warning",
+        path="scripts/funding_health.py",
+        old="if isinstance(days, int) and days >= threshold:",
+        new="if False:",
+        test=(
+            "tests/test_funding_health.py"
+            "::test_three_consecutive_zero_days_raise_a_warning"
+        ),
+    ),
+    Probe(
+        # Appending the full render would duplicate every existing notice.
+        label="a same-day rerun appends only new notice lines",
+        path="scripts/funding_pipeline.py",
+        old="if url in wanted",
+        new="if True",
+        test=(
+            "tests/test_funding_pipeline.py"
+            "::test_same_day_rerun_renders_only_the_new_notice_lines"
+        ),
+    ),
+    Probe(
+        label="failed notices are re-queued for extraction",
+        path="scripts/funding_pipeline.py",
+        old='if item["url"] not in ledger or needs_extraction(ledger[item["url"]])',
+        new='if item["url"] not in ledger',
+        test=(
+            "tests/test_funding_pipeline.py"
+            "::test_failed_notices_are_retried_by_the_pipeline"
+        ),
+    ),
+    Probe(
+        label="dlut_scidep is migrated into funding",
+        path="config/packs/institution-dlut.json",
+        old='"category": "funding",',
+        new='"category": "resource",',
+        test="tests/test_pack_migration.py::test_dlut_scidep_moves_into_the_funding_pipeline",
+    ),
+    Probe(
+        label="funding is a canonical category",
+        path="scripts/publication/models.py",
+        old=(
+            'CANONICAL_CATEGORIES = ("papers", "ai_news", "code", '
+            '"resource", "arxiv", "funding")'
+        ),
+        new=(
+            'CANONICAL_CATEGORIES = ("papers", "ai_news", "code", '
+            '"resource", "arxiv")'
+        ),
+        test=(
+            "tests/test_publication.py"
+            "::test_funding_briefing_finalizes_as_a_canonical_category"
+        ),
+    ),
+    Probe(
+        label="the funding MCP tool is generated-mode only",
+        path="scripts/mcp_server.py",
+        old='if queries.visibility == "generated" and queries.funding_dir is not None:',
+        new="if queries.funding_dir is not None:",
+        test=(
+            "tests/test_mcp_server.py"
+            "::test_delivered_mode_does_not_expose_the_funding_tool"
+        ),
+    ),
+    Probe(
+        # The anti-fabrication anchor is what stops an invented date from
+        # becoming a deadline.
+        label="a deadline absent from the body is rejected",
+        path="scripts/funding_notice.py",
+        old="if not isinstance(body, str) or not _date_appears_in_body(deadline, body):",
+        new="if False:",
+        test="tests/test_funding_notice.py::test_a_date_absent_from_the_body_is_rejected",
+    ),
+    Probe(
+        label="a fabricated ISO date in the summary is rejected",
+        path="scripts/funding_notice.py",
+        old="if _valid_date(iso) and not _date_appears_in_body(iso, body):",
+        new="if False:",
+        test=(
+            "tests/test_funding_notice.py"
+            "::test_a_fabricated_iso_date_in_the_summary_is_dropped"
+        ),
+    ),
+    Probe(
+        # Starting over on a corrupt ledger would re-call the model for every
+        # notice and lose first_seen.
+        label="a corrupt ledger fails closed",
+        path="scripts/funding_ledger.py",
+        old='raise LedgerError(f"{target}: cannot read funding ledger: {exc}") from exc',
+        new="return {}",
+        test="tests/test_funding_ledger.py::test_a_corrupt_ledger_raises_naming_the_path",
+    ),
+    Probe(
+        label="a failed retry never erases a known deadline",
+        path="scripts/funding_ledger.py",
+        old='if previous.get("deadline") and not merged.get("deadline"):',
+        new="if False:",
+        test=(
+            "tests/test_funding_ledger.py"
+            "::test_a_failed_extraction_does_not_erase_a_known_deadline"
+        ),
+    ),
+    Probe(
+        label="extraction is capped per run",
+        path="scripts/funding_pipeline.py",
+        old="][:max_extractions]",
+        new="]",
+        test="tests/test_funding_pipeline.py::test_extraction_is_capped_per_run",
+    ),
+    Probe(
+        # mkstemp's 0600 would make the ledger unreadable by the MCP user.
+        label="the funding ledger is group-readable for the MCP",
+        path="scripts/funding_ledger.py",
+        old="os.chmod(temp, 0o640)",
+        new="os.chmod(temp, 0o600)  # mutated",
+        test=(
+            "tests/test_funding_ledger.py"
+            "::test_a_saved_ledger_is_group_readable_for_the_mcp"
+        ),
+    ),
+    Probe(
+        label="repeated fetch failures surface in the briefing",
+        path="scripts/funding_health.py",
+        old="if isinstance(count, int) and count >= threshold:",
+        new="if False:",
+        test=(
+            "tests/test_funding_health.py"
+            "::test_repeated_fetch_failures_raise_a_warning"
+        ),
+    ),
+    Probe(
+        # A whole-page fallback would let navigation dates anchor a deadline.
+        label="detail fetch fails closed without the article container",
+        path="scripts/datasource.py",
+        old="if start is None:",
+        new="if False:",
+        test=(
+            "tests/test_datasource_utils.py"
+            "::test_fetch_detail_text_refuses_a_page_without_the_article_container"
+        ),
+    ),
+    Probe(
+        label="the configured funding prompt template is used",
+        path="scripts/funding_notice.py",
+        old='if isinstance(template, str) and "{content}" in template:',
+        new="if False:",
+        test="tests/test_funding_notice.py::test_a_configured_template_is_used_when_supplied",
+    ),
+    Probe(
+        label="health entries for unsubscribed sources are pruned",
+        path="scripts/run_pipelines.py",
+        old="health = {name: entry for name, entry in health.items() if name in active}",
+        new="health = health",
+        test=(
+            "tests/test_funding_pipeline.py"
+            "::test_run_pipeline_funding_writes_the_briefing_and_a_canonical_run"
+        ),
+    ),
+    Probe(
+        label="a dead FreshRSS database counts as a source failure",
+        path="scripts/run_pipelines.py",
+        old=(
+            "        for source in rss_sources:\n"
+            '            health = record_failure(health, str(source.get("name") or "?"), DATE)'
+        ),
+        new="        for source in rss_sources:\n            health = health",
+        test=(
+            "tests/test_funding_pipeline.py"
+            "::test_opening_the_fresh_rss_db_records_a_source_failure"
+        ),
+    ),
+    Probe(
+        label="a detail-fetch failure consumes the retry budget",
+        path="scripts/funding_pipeline.py",
+        old="if detail_failures:",
+        new="if False:",
+        test=(
+            "tests/test_funding_pipeline.py"
+            "::test_a_detail_fetch_failure_is_marked_for_retry"
+        ),
+    ),
+    Probe(
+        label="a fetch failure resets the zero-result streak",
+        path="scripts/funding_health.py",
+        old='        **entry,\n        "consecutive_zero_days": 0,',
+        new='        **entry,\n        "consecutive_zero_days": entry.get("consecutive_zero_days", 0),',
+        test=(
+            "tests/test_funding_health.py"
+            "::test_a_failure_resets_the_zero_result_streak"
+        ),
+    ),
+    Probe(
+        # Without CommonMark hard breaks the web renderer folds a notice into
+        # one long line.
+        label="funding notice lines use markdown hard breaks",
+        path="scripts/funding_ledger.py",
+        old='return "  \\n".join(lines)',
+        new='return "\\n".join(lines)',
+        test=(
+            "tests/test_funding_ledger.py"
+            "::test_rendered_notices_keep_their_lines_on_the_web"
+        ),
+    ),
+    Probe(
+        # FreshRSS 1.30 refuses to resolve private hosts unless allowlisted, so
+        # an empty allowlist makes every compose-network funding feed yield
+        # zero items while the run still reports success.
+        label="FreshRSS allowlists the compose-network RSSHub host",
+        path="compose.production.yml",
+        old='      INTERNAL_HOST_ALLOWLIST: "rsshub:1200"',
+        new='      INTERNAL_HOST_ALLOWLIST: ""',
+        test=(
+            "tests/test_deployment_config.py"
+            "::test_freshrss_allowlists_every_internal_feed_host"
+        ),
+    ),
+    Probe(
+        # git's default whitespace lint rejects the two trailing spaces that
+        # CommonMark uses for hard breaks; without the override every funding
+        # Web publication fails and rolls back.
+        label="Web publishing keeps Markdown hard breaks past git's lint",
+        path="scripts/publication/web.py",
+        old='GIT_WHITESPACE_ARGS = ("-c", "core.whitespace=-trailing-space")',
+        new="GIT_WHITESPACE_ARGS = ()",
+        test=(
+            "tests/test_publication_web.py"
+            "::test_web_publish_allows_markdown_hard_line_breaks"
+        ),
+    ),
+    Probe(
+        # Reasoning tokens are billed against max_tokens: the former 1200
+        # budget was consumed before any output on long notices.
+        label="notice extraction asks for the 64k completion budget",
+        path="scripts/funding_notice.py",
+        old="NOTICE_EXTRACTION_MAX_TOKENS = 64000",
+        new="NOTICE_EXTRACTION_MAX_TOKENS = 1200",
+        test=(
+            "tests/test_funding_notice.py"
+            "::test_extract_passes_the_generous_budget_with_a_model"
+        ),
+    ),
+    Probe(
+        # A default budget let a new caller silently inherit 1200 tokens and
+        # spend them on reasoning before emitting any content.
+        label="call_ai refuses to run without an explicit token budget",
+        path="scripts/run_pipelines.py",
+        old="    *,\n    max_tokens: int,\n    fallback_model: str | None = None,",
+        new="    *,\n    max_tokens: int = 1200,\n    fallback_model: str | None = None,",
+        test="tests/test_run_pipelines.py::test_call_ai_requires_max_tokens",
+    ),
+    Probe(
+        # A plain gap let the aside SSO <a> absorb the first notice's date and
+        # title, keying a real notice by the login URL.
+        label="the scidep list regex cannot cross an anchor",
+        path="scripts/datasource.py",
+        old=r'_SAME_ANCHOR_GAP = r"(?:(?!</a>)[\s\S])*?"',
+        new=r'_SAME_ANCHOR_GAP = r"[\s\S]*?"',
+        test=(
+            "tests/test_datasource_scrape.py"
+            "::test_dlut_scidep_parses_notice_links_without_nav_links"
+        ),
+    ),
+    Probe(
+        # The title gap must stay inside the anchor too: a date-only anchor
+        # must not borrow the next notice's title.
+        label="the scidep title gap cannot cross an anchor",
+        path="scripts/datasource.py",
+        old=r'_SAME_ANCHOR_GAP = r"(?:(?!</a>)[\s\S])*?"',
+        new=r'_SAME_ANCHOR_GAP = r"[\s\S]*?"',
+        test=(
+            "tests/test_datasource_scrape.py"
+            "::test_dlut_scidep_does_not_pair_a_date_only_anchor_with_a_later_title"
+        ),
+    ),
+    Probe(
+        # A login URL must never become a ledger key, even if a parser pairs
+        # it with a real notice title.
+        label="a login URL never enters the funding ledger",
+        path="scripts/funding_pipeline.py",
+        old="        if is_login_url(canonical):\n            continue\n",
+        new="",
+        test=(
+            "tests/test_funding_pipeline.py"
+            "::test_a_login_url_never_enters_the_ledger"
+        ),
+    ),
+    Probe(
+        # Existing bad records must be cleaned up on the next run, not render a
+        # dead 原文 link forever.
+        label="login records are dropped from the funding ledger",
+        path="scripts/funding_pipeline.py",
+        old="    ledger, dropped_login_urls = drop_login_records(ledger)",
+        new="    ledger, dropped_login_urls = ledger, ()",
+        test=(
+            "tests/test_funding_pipeline.py"
+            "::test_login_records_are_dropped_from_the_ledger"
+        ),
+    ),
+    Probe(
+        # A detail page that redirects to SSO must be diagnosed as a login
+        # page, not as a missing #vsb_content container.
+        label="a login redirect is diagnosed distinctly",
+        path="scripts/datasource.py",
+        old=(
+            "    final_url = resp.url or url\n"
+            "    if is_login_url(final_url):\n"
+            '        raise ValueError("detail page is a login page; cannot read the notice body")\n'
+        ),
+        new="    final_url = resp.url or url\n",
+        test="tests/test_datasource_utils.py::test_fetch_detail_text_rejects_a_login_page",
+    ),
+    Probe(
+        # Fetching a login page wastes a request and logs a WARN every run;
+        # the item is never a notice.
+        label="a login link is skipped before the detail fetch",
+        path="scripts/run_pipelines.py",
+        old=(
+            "        if is_login_url(canonical_url):\n"
+            "            # A nav link paired with a notice title: never fetch the login\n"
+            "            # page, and let collect_items keep it out of the ledger.\n"
+            "            log(f\"    skipped login link: {one_line(item.url, '')}\")\n"
+            "            continue\n"
+        ),
+        new="",
+        test=(
+            "tests/test_funding_pipeline.py"
+            "::test_a_login_link_is_skipped_before_the_detail_fetch"
+        ),
+    ),
+    Probe(
+        # `/cas/login;jsessionid=...` and `/cas/login/step2` are the same
+        # login endpoint as `/cas/login`.
+        label="CAS login URL variants are recognised",
+        path="scripts/url_guards.py",
+        old='    return re.search(r"/cas/login(?:[/;]|$)", path) is not None',
+        new='    return path.rstrip("/").endswith("/cas/login")',
+        test="tests/test_url_guards.py::test_detects_cas_login_path_variants",
+    ),
+    Probe(
+        # A second publish process must wait before touching delivery state;
+        # without the run lock it records a competing failure.
+        label="a publish run takes the run-level lock",
+        path="scripts/publish_to_web.py",
+        old="        with publisher.run_lock():",
+        new="        if True:",
+        test=(
+            "tests/test_publication_web.py"
+            "::test_publish_script_does_not_touch_delivery_when_another_run_holds_the_lock"
+        ),
+    ),
+    Probe(
+        # The run lock waits instead of failing fast; a zero-budget check would
+        # make a manual re-publish fail while the scheduled run is active.
+        label="the run lock waits for a bounded time",
+        path="scripts/publication/web.py",
+        old="                if self.timeout <= 0 or time.monotonic() >= deadline:",
+        new="                if True:",
+        test=(
+            "tests/test_publication_web.py"
+            "::test_publish_script_waits_then_publishes_after_the_lock_is_released"
+        ),
+    ),
+    Probe(
+        label="a bare sso host is a login host",
+        path="scripts/url_guards.py",
+        old='    if host == "sso" or host.startswith("sso."):',
+        new='    if host.startswith("sso."):',
+        test="tests/test_url_guards.py::test_detects_a_bare_sso_host",
+    ),
+    Probe(
+        label="an unparsable URL is not a login URL",
+        path="scripts/url_guards.py",
+        old="    except ValueError:\n        return False",
+        new="    except ValueError:\n        return True",
+        test=(
+            "tests/test_url_guards.py"
+            "::test_invalid_or_non_string_values_are_not_login_urls"
+        ),
+    ),
+    Probe(
+        label="the run lock timeout must be positive",
+        path="scripts/publication/web.py",
+        old="            or self.run_lock_timeout_seconds <= 0",
+        new="            or False",
+        test=(
+            "tests/test_publication_web.py"
+            "::test_web_config_rejects_a_non_positive_run_lock_timeout"
+        ),
+    ),
+    Probe(
+        label="a re-list failure exits without a traceback",
+        path="scripts/publish_to_web.py",
+        old=(
+            "    except Exception as exc:\n"
+            "        print(\n"
+            '            "Web publication failed (no delivery state was written): "\n'
+        ),
+        new=(
+            "    except RuntimeError as exc:\n"
+            "        print(\n"
+            '            "Web publication failed (no delivery state was written): "\n'
+        ),
+        test=(
+            "tests/test_publication_web.py"
+            "::test_publish_script_reports_a_relist_failure_without_a_traceback"
+        ),
+    ),
+    Probe(
+        # Closing the descriptor releases the lock anyway; an unlock error must
+        # not make the outer handler claim no delivery state was written.
+        label="releasing the publish lock is best effort",
+        path="scripts/publication/web.py",
+        old=(
+            "        try:\n"
+            "            fcntl.flock(self._handle.fileno(), fcntl.LOCK_UN)\n"
+            "        except OSError:\n"
+        ),
+        new=(
+            "        try:\n"
+            "            fcntl.flock(self._handle.fileno(), fcntl.LOCK_UN)\n"
+            "        except ValueError:\n"
+        ),
+        test="tests/test_publication_web.py::test_publish_lock_release_is_best_effort",
+    ),
+    Probe(
+        # Undated notices have no deadline; without the publish-date clock the
+        # daily re-render replays month-old guides as current forever.
+        label="an undated notice ages out by its publish date",
+        path="scripts/funding_ledger.py",
+        old="        and not is_stale_undated(record, today)\n",
+        new="",
+        test=(
+            "tests/test_funding_ledger.py"
+            "::test_an_undated_notice_older_than_the_aging_window_stops_rendering"
+        ),
+    ),
+    Probe(
+        # A dated notice is judged by its deadline alone; ageing it by publish
+        # date would drop a 2027 deadline announced months in advance.
+        label="a dated notice is not aged by its publish date",
+        path="scripts/funding_ledger.py",
+        old="    if _deadline_date(record) is not None:\n        return False\n",
+        new="    if False:\n        return False\n",
+        test=(
+            "tests/test_funding_ledger.py"
+            "::test_a_dated_notice_is_not_aged_out_by_its_publish_date"
+        ),
+    ),
+    Probe(
+        # A failed or skipped extraction never learned the deadline; ageing it
+        # would silently hide a notice that needs a human to check the source.
+        label="an unread notice is not aged out",
+        path="scripts/funding_ledger.py",
+        old='    if record.get("extract_status", "ok") != "ok":\n        return False\n',
+        new="",
+        test=("tests/test_funding_ledger.py::test_an_unread_notice_is_not_aged_out"),
+    ),
+    Probe(
+        # Legacy rows predate the published field; first_seen is the fallback.
+        label="undated ageing falls back to first_seen",
+        path="scripts/funding_ledger.py",
+        old='    for raw in (record.get("published"), record.get("first_seen")):',
+        new='    for raw in (record.get("published"),):',
+        test=(
+            "tests/test_funding_ledger.py"
+            "::test_the_aging_window_falls_back_to_first_seen"
+        ),
+    ),
+    Probe(
+        # The date has to enter the ledger or the clock has nothing to read.
+        label="collect stores the source publish date",
+        path="scripts/funding_ledger.py",
+        old='        if published is not None:\n            entry["published"] = published\n',
+        new='        if False:\n            entry["published"] = published\n',
+        test=(
+            "tests/test_funding_ledger.py::test_collect_records_the_source_publish_date"
+        ),
+    ),
+    Probe(
+        # Existing rows are still in the feed; their date must be filled without
+        # spending another model call.
+        label="an existing record gets its publish date backfilled",
+        path="scripts/funding_pipeline.py",
+        old="    ledger = funding_ledger.backfill_published(ledger, prepared)\n",
+        new="",
+        test=(
+            "tests/test_funding_pipeline.py"
+            "::test_collect_items_backfills_published_without_calling_the_model"
+        ),
+    ),
+    Probe(
+        # The MCP default must not list stale undated notices; the digest reads
+        # this endpoint with defaults.
+        label="the MCP hides stale undated notices by default",
+        path="scripts/mcp_queries.py",
+        old=(
+            "            if (\n"
+            "                days_left is None\n"
+            "                and is_stale_undated(record, today)\n"
+            "                and not include_expired\n"
+            "            ):\n"
+            "                continue\n"
+        ),
+        new="            if False:\n                continue\n",
+        test=(
+            "tests/test_mcp_readonly.py"
+            "::test_a_stale_undated_notice_is_hidden_unless_expired_are_requested"
+        ),
+    ),
 )
 
 
