@@ -141,6 +141,7 @@ Publication 依据独立 delivery state 实现正常重跑 no-op；`pushed/` 仍
 - **Output**: `briefings/funding/funding_briefing_{date}.md` + canonical `funding-{date}` bundle
 - **No Discord sink**: MCP 与 Web 发布读取 canonical bundle
 - **Identity**: SSO/CAS 登录链接不会成为台账键；解析阶段跳过，历史登录键在下次运行清理
+- **Freshness**: 台账保存源发布日期 `published`；无截止日的通知只保留 30 天，之后不再进入简报、canonical bundle 和 MCP 默认视图（台账仍保留，`include_expired=true` 可查）。源日期缺失时回退到 `first_seen`；抽取失败/跳过的记录不参与老化
 - **调度**: 04:45（`run-job funding`）
 
 ## Discord Channel Mapping

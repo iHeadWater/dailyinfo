@@ -1998,6 +1998,91 @@ PROBES: tuple[Probe, ...] = (
         ),
         test="tests/test_publication_web.py::test_publish_lock_release_is_best_effort",
     ),
+    Probe(
+        # Undated notices have no deadline; without the publish-date clock the
+        # daily re-render replays month-old guides as current forever.
+        label="an undated notice ages out by its publish date",
+        path="scripts/funding_ledger.py",
+        old="        and not is_stale_undated(record, today)\n",
+        new="",
+        test=(
+            "tests/test_funding_ledger.py"
+            "::test_an_undated_notice_older_than_the_aging_window_stops_rendering"
+        ),
+    ),
+    Probe(
+        # A dated notice is judged by its deadline alone; ageing it by publish
+        # date would drop a 2027 deadline announced months in advance.
+        label="a dated notice is not aged by its publish date",
+        path="scripts/funding_ledger.py",
+        old="    if _deadline_date(record) is not None:\n        return False\n",
+        new="    if False:\n        return False\n",
+        test=(
+            "tests/test_funding_ledger.py"
+            "::test_a_dated_notice_is_not_aged_out_by_its_publish_date"
+        ),
+    ),
+    Probe(
+        # A failed or skipped extraction never learned the deadline; ageing it
+        # would silently hide a notice that needs a human to check the source.
+        label="an unread notice is not aged out",
+        path="scripts/funding_ledger.py",
+        old='    if record.get("extract_status", "ok") != "ok":\n        return False\n',
+        new="",
+        test=("tests/test_funding_ledger.py::test_an_unread_notice_is_not_aged_out"),
+    ),
+    Probe(
+        # Legacy rows predate the published field; first_seen is the fallback.
+        label="undated ageing falls back to first_seen",
+        path="scripts/funding_ledger.py",
+        old='    for raw in (record.get("published"), record.get("first_seen")):',
+        new='    for raw in (record.get("published"),):',
+        test=(
+            "tests/test_funding_ledger.py"
+            "::test_the_aging_window_falls_back_to_first_seen"
+        ),
+    ),
+    Probe(
+        # The date has to enter the ledger or the clock has nothing to read.
+        label="collect stores the source publish date",
+        path="scripts/funding_ledger.py",
+        old='        if published is not None:\n            entry["published"] = published\n',
+        new='        if False:\n            entry["published"] = published\n',
+        test=(
+            "tests/test_funding_ledger.py::test_collect_records_the_source_publish_date"
+        ),
+    ),
+    Probe(
+        # Existing rows are still in the feed; their date must be filled without
+        # spending another model call.
+        label="an existing record gets its publish date backfilled",
+        path="scripts/funding_pipeline.py",
+        old="    ledger = funding_ledger.backfill_published(ledger, prepared)\n",
+        new="",
+        test=(
+            "tests/test_funding_pipeline.py"
+            "::test_collect_items_backfills_published_without_calling_the_model"
+        ),
+    ),
+    Probe(
+        # The MCP default must not list stale undated notices; the digest reads
+        # this endpoint with defaults.
+        label="the MCP hides stale undated notices by default",
+        path="scripts/mcp_queries.py",
+        old=(
+            "            if (\n"
+            "                days_left is None\n"
+            "                and is_stale_undated(record, today)\n"
+            "                and not include_expired\n"
+            "            ):\n"
+            "                continue\n"
+        ),
+        new="            if False:\n                continue\n",
+        test=(
+            "tests/test_mcp_readonly.py"
+            "::test_a_stale_undated_notice_is_hidden_unless_expired_are_requested"
+        ),
+    ),
 )
 
 

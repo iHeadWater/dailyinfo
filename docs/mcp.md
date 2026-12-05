@@ -92,7 +92,7 @@ bearer_token_env_var = "DAILYINFO_BEARER_KEY"
 | `dailyinfo_list_briefings` | 按 `date_from`、`date_to`、`categories` 查询，简报日期倒序；省略日期可找最近一期。默认 `limit=20`，最大 100，使用 `next_cursor` 翻页 |
 | `dailyinfo_get_briefing` | 用返回的 `briefing_id` 读取正文和 `item_ids`；正文默认 12000 字符，最大 20000，长正文继续传入 `next_cursor` |
 | `dailyinfo_get_item` | 传入 `briefing_id`、`item_id`，读取已保存的摘要、作者、标签、来源链接；不下载全文 |
-| `dailyinfo_list_funding_notices` | **仅 `generated` 模式**；读取资助通知台账，返回 typed 的 `deadline`、`days_left`、`notice_type`，默认按截止日升序、未标注截止排最后。可按 `deadline_within_days` 过滤，默认隐藏已过期，`include_undated`/`include_expired` 可调；`limit` 最大 500 |
+| `dailyinfo_list_funding_notices` | **仅 `generated` 模式**；读取资助通知台账，返回 typed 的 `deadline`、`days_left`、`notice_type`，默认按截止日升序、未标注截止排最后。可按 `deadline_within_days` 过滤，默认隐藏已过期；未标注截止的通知按发布日期只保留 30 天，更早的需 `include_expired=true` 才返回；`include_undated` 控制是否返回未标注截止的条目；`limit` 最大 500 |
 
 分类为 `papers`、`ai_news`、`arxiv`、`code`、`resource`、`funding`，日期格式 `YYYY-MM-DD`。会议（`conference`）使用独立 SQLite，不属于六类 canonical publication，当前不在 MCP 查询范围。**81 的 `generated` 模式不要传 `sink` 参数**；传入渠道会被拒绝，避免把已生成内容误标为已推送。
 

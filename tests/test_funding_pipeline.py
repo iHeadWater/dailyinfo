@@ -69,6 +69,76 @@ def test_a_failed_extraction_still_yields_a_non_empty_summary():
     assert results[0].summary == "未提取摘要，请查看原文。"
 
 
+def test_a_stale_undated_notice_is_not_a_canonical_item():
+    ledger = {URL: _record(deadline=None, deadline_kind=None, published="2026-09-30")}
+
+    assert build_item_results(ledger, TODAY) == []
+
+
+def test_a_stale_undated_notice_is_not_rendered_into_the_briefing():
+    ledger = {
+        URL: _record(
+            deadline=None,
+            deadline_kind=None,
+            published="2026-09-30",
+            title="已过期但无截止日的旧指南",
+        )
+    }
+
+    run = prepare_run(ledger, [], TODAY, extract=lambda body: {})
+
+    assert "已过期但无截止日的旧指南" not in run.full_markdown
+
+
+def test_collect_items_backfills_published_without_calling_the_model():
+    """The feed still lists the notice; its date must reach the ledger even when
+    the record was extracted before the date was stored."""
+    ledger = {URL: _record(deadline=None, deadline_kind=None)}
+    items = [
+        {
+            "url": URL,
+            "title": "关于组织申报 2026 年度项目的通知",
+            "content": "正文",
+            "source": "国家自然科学基金委",
+            "date": "2026-09-30",
+        }
+    ]
+
+    def extract(body):
+        raise AssertionError("an already-extracted notice must not be re-extracted")
+
+    updated, made, new_urls = collect_items(
+        ledger, items, TODAY, extract=extract, max_extractions=20
+    )
+
+    assert updated[URL]["published"] == "2026-09-30"
+    assert made == 0
+    assert new_urls == []
+
+
+def test_backfill_matches_a_feed_url_after_canonicalisation():
+    """Analytics parameters and fragments are not identity; the ledger key is
+    canonical, so the feed item must be canonicalised before the lookup."""
+    ledger = {URL: _record(deadline=None, deadline_kind=None)}
+    items = [
+        {
+            "url": URL + "?utm_source=rss#top",
+            "title": "关于组织申报 2026 年度项目的通知",
+            "content": "正文",
+            "source": "国家自然科学基金委",
+            "date": "2026-09-30",
+        }
+    ]
+
+    def extract(body):
+        raise AssertionError("an already-extracted notice must not be re-extracted")
+
+    updated, made, _ = collect_items(ledger, items, TODAY, extract=extract)
+
+    assert updated[URL]["published"] == "2026-09-30"
+    assert made == 0
+
+
 def test_same_day_rerun_renders_only_the_new_notice_lines():
     known_url = URL
     new_url = "https://www.nsfc.gov.cn/publish/portal0/tab442/info456.htm"

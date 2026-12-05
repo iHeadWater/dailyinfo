@@ -340,6 +340,38 @@ def test_funding_filters_by_deadline_window_and_undated_switch(tmp_path):
     assert [row["days_left"] for row in undated["notices"]] == [1, 24]
 
 
+def test_a_stale_undated_notice_is_hidden_unless_expired_are_requested(tmp_path):
+    """An undated guide is live only for its ageing window; otherwise every
+    nightly consumer re-renders month-old notices as if they were current."""
+    base = "https://www.nsfc.gov.cn/publish/portal0/tab442/"
+    funding = _funding_root(
+        tmp_path,
+        {
+            base
+            + "stale": _notice(
+                deadline=None, deadline_kind=None, published="2026-06-01"
+            ),
+            base
+            + "recent": _notice(
+                deadline=None, deadline_kind=None, published="2026-08-20"
+            ),
+        },
+    )
+    queries = ReadOnlyQueries(tmp_path, visibility="generated", funding_dir=funding)
+
+    result = queries.list_funding_notices(as_of="2026-08-27")
+
+    assert [row["url"].rsplit("/", 1)[-1] for row in result["notices"]] == ["recent"]
+    assert result["notices"][0]["published"] == "2026-08-20"
+
+    archived = queries.list_funding_notices(as_of="2026-08-27", include_expired=True)
+
+    assert {row["url"].rsplit("/", 1)[-1] for row in archived["notices"]} == {
+        "stale",
+        "recent",
+    }
+
+
 def test_funding_tool_is_not_exposed_in_delivered_mode(tmp_path):
     funding = _funding_root(tmp_path, {})
     queries = ReadOnlyQueries(tmp_path, funding_dir=funding)

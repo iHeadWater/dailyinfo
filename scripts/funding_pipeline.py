@@ -181,6 +181,7 @@ def collect_items(
         seen.add(canonical)
         prepared.append({**item, "url": canonical})
     prepared.sort(key=lambda item: str(item.get("date") or ""), reverse=True)
+    ledger = funding_ledger.backfill_published(ledger, prepared)
     capped = [
         item
         for item in prepared
@@ -213,7 +214,7 @@ def render_new_lines(ledger: dict[str, dict], new_urls: list[str], today: Any) -
 def build_item_results(
     ledger: dict[str, dict], today: Any
 ) -> list[StructuredItemResult]:
-    """One canonical item per unexpired notice. Undated notices stay included."""
+    """One canonical item per live notice; undated notices age out by publish date."""
     today = funding_ledger._as_date(today)
     results: list[StructuredItemResult] = []
     for index, (url, record) in enumerate(_live_sorted(ledger, today)):

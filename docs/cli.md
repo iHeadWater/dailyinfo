@@ -248,6 +248,8 @@ Pipeline 7 不推 Discord；内容落在数据根的这些位置，便于人工�
 
 列表页里的 SSO/CAS 登录链接不会被当作通知：解析阶段就跳过，历史台账中已有的登录 URL 键会在下次运行自动清理。
 
+没有抽取到截止日的通知以源发布日期为起点计算 30 天有效期；超过后不再出现在简报、canonical bundle 和 MCP 默认列表里（台账保留，`include_expired=true` 仍可查到）。源日期缺失或无法解析时回退到首次收录日期；抽取失败或跳过的通知不会被老化，以免掩盖需要人工核对的公告。
+
 ## Scheduling
 
 生产环境默认由 dailyinfo 自己的 compose 栈调度（`scheduler` + supercronic + `deploy/crontab.*`），不再依赖宿主 cron。外部 cron、systemd timer 或 agent runtime 仍可用于自定义部署。

@@ -2680,6 +2680,7 @@ def _funding_save_run(
 ):
     from funding_ledger import (
         MAX_EXTRACT_ATTEMPTS,
+        count_stale_undated,
         ledger_lock,
         load_ledger,
         save_ledger,
@@ -2708,6 +2709,9 @@ def _funding_save_run(
                 f"from the ledger: {shown}{more}"
             )
         save_ledger(run.ledger)
+    stale = count_stale_undated(run.ledger, DATE)
+    if stale:
+        log(f"  {stale} undated notice(s) aged out of the briefing")
     save("funding", f"funding_briefing_{DATE}.md", run.full_markdown)
     failed = [
         record

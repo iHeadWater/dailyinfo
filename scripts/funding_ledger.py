@@ -10,6 +10,10 @@ So the ledger remembers every notice by URL, and each day's briefing is rendered
 from *all* unexpired entries, not just today's new ones. The model is called only
 for URLs the ledger has not seen.
 
+An undated notice has no deadline to expire against, so the ledger stores its
+source publish date and treats it as live for 30 days. Without that clock the
+daily re-render would replay month-old guides as current for every consumer.
+
 Idempotency is deliberately the OPPOSITE of the other six pipelines: they skip
 when today's briefing exists; this one must re-render, because "剩 9 天" has to
 become "剩 8 天" tomorrow. Re-running is cheap because the ledger, not a
@@ -33,6 +37,10 @@ from pathlib import Path
 from typing import Any, Callable, Optional
 
 SOON_DAYS = 14
+# An undated notice has no deadline to expire against; its source publish date
+# is the only clock.  Long enough for a normal application window, short enough
+# that a daily re-render stops replaying month-old guides as current.
+UNDATED_MAX_AGE_DAYS = 30
 LEDGER_NAME = "funding_notices.json"
 MAX_EXTRACT_ATTEMPTS = 3
 _EMPTY_NOTE = "📭 当前没有未过期的申报通知。"
@@ -161,6 +169,31 @@ def upsert(
     return {**ledger, url: merged}
 
 
+def backfill_published(ledger: dict[str, dict], items: list[dict]) -> dict[str, dict]:
+    """Fill a missing source publish date on records already in the ledger.
+
+    An existing record is not re-extracted, but its publish date is still what
+    ages an undated notice.  Without this, a row ingested before the field
+    existed would live until first_seen + the ageing window instead of its
+    real publication date.
+    """
+    updated = ledger
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        url = item.get("url")
+        if not isinstance(url, str) or not url.strip():
+            continue
+        url = url.strip()
+        record = updated.get(url)
+        if not isinstance(record, dict) or record.get("published"):
+            continue
+        published = _valid_published(item.get("date"))
+        if published is not None:
+            updated = {**updated, url: {**record, "published": published}}
+    return updated
+
+
 def _as_date(value: Any) -> datetime.date:
     """Accept a date, a datetime (datasource.NOW) or an ISO string (DATE)."""
     if isinstance(value, datetime.datetime):
@@ -180,6 +213,62 @@ def _deadline_date(record: dict) -> Optional[datetime.date]:
         return datetime.date.fromisoformat(raw)
     except ValueError:
         return None
+
+
+def _valid_published(value: Any) -> Optional[str]:
+    """Normalise a source publish date to an ISO day, or ignore it."""
+    if not isinstance(value, str):
+        return None
+    raw = value.strip()[:10]
+    try:
+        return datetime.date.fromisoformat(raw).isoformat()
+    except ValueError:
+        return None
+
+
+def _published_date(record: dict) -> Optional[datetime.date]:
+    """The source publish date, falling back to first_seen for legacy rows.
+
+    first_seen is ingestion time, not publication time; the fallback only
+    keeps a record recorded before the published field existed from living
+    forever.
+    """
+    for raw in (record.get("published"), record.get("first_seen")):
+        if not isinstance(raw, str):
+            continue
+        try:
+            return datetime.date.fromisoformat(raw.strip()[:10])
+        except ValueError:
+            continue
+    return None
+
+
+def is_stale_undated(record: dict, today: Any) -> bool:
+    """An undated notice is stale once its publish date is old enough.
+
+    Rendering every undated notice forever makes the briefing a growing
+    archive, and each nightly client re-presents month-old guides as current.
+    A dated notice is judged solely by its deadline.  A failed or skipped
+    extraction never learned the deadline, so it is not "undated" -- ageing it
+    would silently hide a notice that still needs a human to check the source.
+    """
+    if _deadline_date(record) is not None:
+        return False
+    if record.get("extract_status", "ok") != "ok":
+        return False
+    today = _as_date(today)
+    published = _published_date(record)
+    return published is not None and (today - published).days > UNDATED_MAX_AGE_DAYS
+
+
+def count_stale_undated(ledger: dict[str, dict], today: Any) -> int:
+    """How many notices the ageing window keeps out of the live view."""
+    today = _as_date(today)
+    return sum(
+        1
+        for record in ledger.values()
+        if isinstance(record, dict) and is_stale_undated(record, today)
+    )
 
 
 def is_expired(record: dict, today: datetime.date) -> bool:
@@ -239,12 +328,17 @@ def render_notice_line(url: str, record: dict, today: datetime.date) -> str:
 
 
 def live_records(ledger: dict[str, dict], today: Any) -> list[tuple[str, dict]]:
-    """Every unexpired notice, soonest deadline first; undated last."""
+    """Every unexpired, non-stale notice, soonest deadline first.
+
+    Undated notices age out by publish date; see :func:`is_stale_undated`.
+    """
     today = _as_date(today)
     live = [
         (url, record)
         for url, record in ledger.items()
-        if isinstance(record, dict) and not is_expired(record, today)
+        if isinstance(record, dict)
+        and not is_expired(record, today)
+        and not is_stale_undated(record, today)
     ]
     live.sort(key=lambda item: _sort_key(item, today))
     return live
@@ -336,15 +430,14 @@ def collect(
             attempts += 1
         elif fields.get("extract_status") == "ok":
             attempts = 0
-        updated = upsert(
-            updated,
-            url,
-            {
-                **fields,
-                "extract_attempts": attempts,
-                "title": item.get("title") or "",
-                "source": item.get("source") or "",
-            },
-            today,
-        )
+        entry = {
+            **fields,
+            "extract_attempts": attempts,
+            "title": item.get("title") or "",
+            "source": item.get("source") or "",
+        }
+        published = _valid_published(item.get("date"))
+        if published is not None:
+            entry["published"] = published
+        updated = upsert(updated, url, entry, today)
     return updated, calls

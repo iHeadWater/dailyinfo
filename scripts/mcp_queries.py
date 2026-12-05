@@ -442,6 +442,7 @@ class ReadOnlyQueries:
         include_expired,
         include_undated,
     ):
+        from .funding_ledger import is_stale_undated
         from .publication.validation import validate_public_source_url
 
         rows = []
@@ -455,6 +456,12 @@ class ReadOnlyQueries:
             deadline = self._funding_deadline(record.get("deadline"))
             days_left = (deadline - today).days if deadline is not None else None
             if days_left is not None and days_left < 0 and not include_expired:
+                continue
+            if (
+                days_left is None
+                and is_stale_undated(record, today)
+                and not include_expired
+            ):
                 continue
             if days_left is None and not include_undated:
                 continue
@@ -475,6 +482,7 @@ class ReadOnlyQueries:
                     "days_left": days_left,
                     "summary": self._funding_text(record.get("summary")),
                     "first_seen": self._funding_optional_text(record.get("first_seen")),
+                    "published": self._funding_optional_text(record.get("published")),
                     "extract_status": self._funding_status(
                         record.get("extract_status")
                     ),

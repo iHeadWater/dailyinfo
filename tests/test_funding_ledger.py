@@ -14,6 +14,7 @@ import pytest
 
 from funding_ledger import (
     LedgerError,
+    count_stale_undated,
     is_expired,
     load_ledger,
     render,
@@ -232,11 +233,137 @@ def test_an_expired_notice_survives_a_save_and_upsert_round_trip(tmp_path):
     assert "2020-01-01" not in render(final, TODAY)
 
 
-def test_an_undated_notice_keeps_appearing():
+def test_an_undated_notice_keeps_appearing_without_a_date_to_age_from():
     ledger = {_url(): _record(deadline=None)}
 
     assert "未标注截止" in render(ledger, TODAY)
-    assert "未标注截止" in render(ledger, TODAY + datetime.timedelta(days=30))
+    assert "未标注截止" in render(ledger, TODAY + datetime.timedelta(days=60))
+
+
+# ---------------------------------------------------------------------------
+# undated ageing — a guide with no deadline must still stop resurfacing
+# ---------------------------------------------------------------------------
+
+
+def test_an_undated_notice_older_than_the_aging_window_stops_rendering():
+    ledger = {_url(): _record(deadline=None, published="2026-10-01")}
+
+    assert "未标注截止" not in render(ledger, TODAY)
+
+
+def test_an_undated_notice_inside_the_aging_window_still_renders():
+    ledger = {_url(): _record(deadline=None, published="2026-10-12")}  # 30 days
+
+    assert "未标注截止" in render(ledger, TODAY)
+
+
+def test_an_undated_notice_at_31_days_is_stale():
+    ledger = {_url(): _record(deadline=None, published="2026-10-11")}  # 31 days
+
+    assert "未标注截止" not in render(ledger, TODAY)
+
+
+@pytest.mark.parametrize("status", ["failed", "skipped"])
+def test_an_unread_notice_is_not_aged_out(status):
+    """A failed or skipped extraction never learned the deadline; ageing it
+    would hide a notice that still needs a human to check the source."""
+    ledger = {
+        _url(): _record(deadline=None, published="2026-10-01", extract_status=status)
+    }
+
+    assert "未标注截止" in render(ledger, TODAY)
+
+
+def test_an_old_undated_backlog_item_is_stale_on_first_sight():
+    """FreshRSS imports a new feed's backlog as if it were new; an undated
+    backfill is archive, not a current notice, even on its first_seen day."""
+    ledger = {
+        _url(): _record(deadline=None, published="2026-10-01", first_seen="2026-11-11")
+    }
+
+    assert "未标注截止" not in render(ledger, TODAY)
+
+
+def test_a_stale_undated_notice_survives_save_and_load(tmp_path):
+    path = tmp_path / "ledger.json"
+    save_ledger({_url(): _record(deadline=None, published="2026-10-01")}, path)
+
+    loaded = load_ledger(path)
+
+    assert _url() in loaded
+    assert "未标注截止" not in render(loaded, TODAY)
+
+
+def test_count_stale_undated_counts_only_aged_undated_ok_records():
+    ledger = {
+        _url("stale"): _record(deadline=None, published="2026-10-01"),
+        _url("fresh"): _record(deadline=None, published="2026-11-01"),
+        _url("dated"): _record(deadline="2026-12-20", published="2026-01-01"),
+        _url("failed"): _record(
+            deadline=None, published="2026-10-01", extract_status="failed"
+        ),
+    }
+
+    assert count_stale_undated(ledger, TODAY) == 1
+
+
+def test_the_aging_window_falls_back_to_first_seen():
+    """Legacy rows predate the published field; first_seen is the only clock."""
+    ledger = {_url(): _record(deadline=None, first_seen="2026-10-01")}
+
+    assert "未标注截止" not in render(ledger, TODAY)
+
+
+def test_a_dated_notice_is_not_aged_out_by_its_publish_date():
+    """Only an undated notice needs the proxy clock; a deadline is the truth."""
+    ledger = {_url(): _record(deadline="2026-12-20", published="2026-01-01")}
+
+    assert "截止 2026-12-20" in render(ledger, TODAY)
+
+
+def test_a_stale_undated_notice_stays_in_the_ledger_for_the_retrospective():
+    """Ageing belongs to rendering, not to storage."""
+    ledger = {_url(): _record(deadline=None, published="2026-10-01")}
+
+    assert "未标注截止" not in render(ledger, TODAY)
+    assert _url() in ledger
+
+
+def test_collect_records_the_source_publish_date():
+    from funding_ledger import collect
+
+    items = [
+        {
+            "url": _url(),
+            "title": "通知",
+            "date": "2026-11-01",
+            "content": "正文",
+            "source": "most_tztg",
+        }
+    ]
+
+    def fake_extract(body, **kw):
+        return {"notice_type": "申报指南", "deadline": None, "summary": "x"}
+
+    ledger, _ = collect({}, items, "2026-11-11", extract=fake_extract)
+
+    assert ledger[_url()]["published"] == "2026-11-01"
+
+
+@pytest.mark.parametrize("bad", ["11-01", "", None, 20261101])
+def test_collect_ignores_an_invalid_publish_date(bad):
+    from funding_ledger import collect
+
+    items = [
+        {"url": _url(), "title": "通知", "date": bad, "content": "正文", "source": "s"}
+    ]
+
+    def fake_extract(body, **kw):
+        return {"notice_type": "申报指南", "deadline": None, "summary": "x"}
+
+    ledger, _ = collect({}, items, "2026-11-11", extract=fake_extract)
+
+    assert "published" not in ledger[_url()]
 
 
 # ---------------------------------------------------------------------------
