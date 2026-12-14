@@ -1,0 +1,50 @@
+{
+  "pack": "general",
+  "level": "general",
+  "disciplines": "all",
+  "provenance": "gov funding agencies for issue #102; routes verified live 2026-11-29",
+  "sources": [
+    {
+      "name": "nsfc_tzsm",
+      "display_name": "国家自然科学基金委 - 通知声明",
+      "category": "funding",
+      "type": "rss",
+      "enabled": true,
+      "url": "http://rsshub:1200/gov/nsfc/p1/3381/2822/tzsm1.html",
+      "use_content": true,
+      "max_content_items": 30,
+      "lookback_hours": 720,
+      "note": "申报/征集类通告。上游 RSSHub 路由（2020 年合并，2026-10-14 适配 /p1/ 改版），已抓详情页正文，截止句在正文里。",
+      "verified_at": "2026-11-29",
+      "prompt_template": "funding_notice"
+    },
+    {
+      "name": "nsfc_zntg",
+      "display_name": "国家自然科学基金委 - 指南通告",
+      "category": "funding",
+      "type": "rss",
+      "enabled": true,
+      "url": "http://rsshub:1200/gov/nsfc/p1/3381/2824/zntg.html",
+      "use_content": true,
+      "max_content_items": 30,
+      "lookback_hours": 720,
+      "note": "年度项目指南与重大研究计划指南。与通知声明互补，申报季两者都要看。",
+      "verified_at": "2026-11-29",
+      "prompt_template": "funding_notice"
+    },
+    {
+      "name": "most_tztg",
+      "display_name": "科技部 - 通知公告",
+      "category": "funding",
+      "type": "rss",
+      "enabled": true,
+      "url": "http://rsshub:1200/dailyinfo/most/tztg",
+      "use_content": true,
+      "max_content_items": 30,
+      "lookback_hours": 720,
+      "note": "上游 RSSHub 无科技部路由，走 deploy/rsshub-routes/dailyinfo.mjs 私有路由。栏目噪声大（含招聘、预算），靠通知类型降噪。",
+      "verified_at": "2026-11-29",
+      "prompt_template": "funding_notice"
+    }
+  ]
+}

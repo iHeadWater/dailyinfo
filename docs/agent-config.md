@@ -61,6 +61,7 @@ docker compose ps                                       # backup-cron 是否在�
 | `45 3 * * *` | `dailyinfo run -p 4` | Pipeline 4：代码趋势 |
 | `0 4 * * *`  | `dailyinfo run -p 1` | Pipeline 1：期刊论文 |
 | `30 4 * * *` | `dailyinfo run -p 2` | Pipeline 2：AI 资讯 |
+| `45 4 * * *` | `dailyinfo run -p 7` | Pipeline 7：政府/资助通知（canonical + MCP，不推 Discord） |
 | `0 5 * * *`  | `dailyinfo run -p 6` | Pipeline 6：OpenReview 会议投稿 |
 | `30 5 * * *` | `dailyinfo push -c ai_news,code,resource` | 早间推送 |
 | `0 6 * * *`  | `dailyinfo push -c papers` | 论文推送 |

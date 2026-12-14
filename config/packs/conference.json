@@ -1,0 +1,78 @@
+{
+  "pack": "conference",
+  "level": "general",
+  "disciplines": "all",
+  "provenance": "bulk-migrated from config/sources.json on 2026-11-29; note/verified_at were filled mechanically and still need a human re-verification pass",
+  "sources": [
+    {
+      "name": "openreview_iclr_2027",
+      "display_name": "ICLR 2027",
+      "category": "conference",
+      "type": "api",
+      "provider": "openreview",
+      "venue_id": "ICLR.cc/2027/Conference",
+      "url": "https://openreview.net/group?id=ICLR.cc%2F2027%2FConference",
+      "enabled": true,
+      "reviews": {
+        "rating_options": [
+          "1",
+          "2",
+          "3",
+          "4"
+        ]
+      },
+      "note": "ICLR 2027",
+      "verified_at": "2026-11-29"
+    },
+    {
+      "name": "openreview_icml_2027",
+      "display_name": "ICML 2027",
+      "category": "conference",
+      "type": "api",
+      "provider": "openreview",
+      "venue_id": "ICML.cc/2027/Conference",
+      "url": "https://openreview.net/group?id=ICML.cc%2F2027%2FConference",
+      "enabled": true,
+      "reviews": {
+        "rating_options": [
+          "1",
+          "2",
+          "3",
+          "4",
+          "5",
+          "6"
+        ]
+      },
+      "note": "ICML 2027",
+      "verified_at": "2026-11-29"
+    },
+    {
+      "name": "openreview_neurips_2026",
+      "display_name": "NeurIPS 2026",
+      "category": "conference",
+      "type": "api",
+      "provider": "openreview",
+      "venue_id": "NeurIPS.cc/2026/Conference",
+      "url": "https://openreview.net/group?id=NeurIPS.cc%2F2026%2FConference",
+      "enabled": true,
+      "poll_interval_hours": 168,
+      "full_rescan_interval_days": 30,
+      "reviews": {
+        "rating_options": [
+          "1",
+          "2",
+          "3",
+          "4",
+          "5",
+          "6",
+          "7",
+          "8",
+          "9",
+          "10"
+        ]
+      },
+      "note": "NeurIPS 2026",
+      "verified_at": "2026-11-29"
+    }
+  ]
+}

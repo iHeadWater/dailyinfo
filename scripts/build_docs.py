@@ -3,12 +3,16 @@
 
 from __future__ import annotations
 
-import json
 import re
 import shutil
+import sys
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).parent.parent.resolve()
+sys.path.insert(0, str(PROJECT_ROOT / "scripts"))
+
+from sources_config import load_config  # noqa: E402
+
 DOCS_DIR = PROJECT_ROOT / "docs"
 README = PROJECT_ROOT / "README.md"
 PICTURES_DIR = PROJECT_ROOT / "pictures"
@@ -63,8 +67,8 @@ def sync_pictures() -> None:
 
 
 def generate_sources_page() -> None:
-    """Generate a source catalog page from config/sources.json."""
-    cfg = json.loads(SOURCES_JSON.read_text(encoding="utf-8"))
+    """Generate a source catalog page from the pack-aware config."""
+    cfg = load_config(SOURCES_JSON, subscribed=False)
     sources = cfg.get("sources", [])
     lines = [
         "# Information Sources",

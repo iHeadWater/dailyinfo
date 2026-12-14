@@ -1,0 +1,409 @@
+{
+  "pack": "journals",
+  "level": "general",
+  "disciplines": "all",
+  "provenance": "bulk-migrated from config/sources.json on 2026-11-29; note/verified_at were filled mechanically and still need a human re-verification pass",
+  "sources": [
+    {
+      "name": "nature",
+      "display_name": "Nature",
+      "category": "papers",
+      "enabled": true,
+      "url": "https://www.nature.com/nature.rss",
+      "type": "rss",
+      "note": "Nature",
+      "verified_at": "2026-11-29"
+    },
+    {
+      "name": "nature_communications",
+      "display_name": "Nature Communications",
+      "category": "papers",
+      "enabled": true,
+      "url": "https://www.nature.com/ncomms.rss",
+      "type": "rss",
+      "note": "Nature Communications",
+      "verified_at": "2026-11-29"
+    },
+    {
+      "name": "scientific_data",
+      "display_name": "Scientific Data",
+      "category": "papers",
+      "enabled": true,
+      "url": "https://www.nature.com/sdata.rss",
+      "type": "rss",
+      "note": "Scientific Data",
+      "verified_at": "2026-11-29"
+    },
+    {
+      "name": "science_advances",
+      "display_name": "Science Advances",
+      "category": "papers",
+      "enabled": true,
+      "url": "https://www.science.org/action/showFeed?type=etoc&feed=rss&jc=sciadv",
+      "type": "rss",
+      "note": "Science Advances",
+      "verified_at": "2026-11-29"
+    },
+    {
+      "name": "science_news",
+      "display_name": "Science News",
+      "category": "papers",
+      "enabled": true,
+      "url": "https://www.science.org/rss/news_current.xml",
+      "type": "rss",
+      "note": "Science News",
+      "verified_at": "2026-11-29"
+    },
+    {
+      "name": "nature_machine_intelligence",
+      "display_name": "Nature Machine Intelligence",
+      "category": "papers",
+      "enabled": true,
+      "url": "https://www.nature.com/natmachintell.rss",
+      "type": "rss",
+      "note": "Nature Machine Intelligence",
+      "verified_at": "2026-11-29"
+    },
+    {
+      "name": "nature_reviews_physics",
+      "display_name": "Nature Reviews Physics",
+      "category": "papers",
+      "enabled": true,
+      "url": "https://www.nature.com/natrevphys.rss",
+      "type": "rss",
+      "note": "Nature Reviews Physics",
+      "verified_at": "2026-11-29"
+    },
+    {
+      "name": "pnas",
+      "display_name": "PNAS",
+      "category": "papers",
+      "enabled": true,
+      "url": "https://www.pnas.org/action/showFeed?type=etoc&feed=rss&jc=PNAS",
+      "type": "rss",
+      "note": "PNAS",
+      "verified_at": "2026-11-29"
+    },
+    {
+      "name": "science",
+      "display_name": "Science",
+      "category": "papers",
+      "enabled": true,
+      "url": "https://www.science.org/action/showFeed?type=etoc&feed=rss&jc=science",
+      "type": "rss",
+      "note": "Science",
+      "verified_at": "2026-11-29"
+    },
+    {
+      "name": "nature_sustainability",
+      "display_name": "Nature Sustainability",
+      "category": "papers",
+      "enabled": true,
+      "url": "https://www.nature.com/natsustain.rss",
+      "type": "rss",
+      "note": "Nature Sustainability",
+      "verified_at": "2026-11-29"
+    },
+    {
+      "name": "nature_geoscience",
+      "display_name": "Nature Geoscience",
+      "category": "papers",
+      "enabled": true,
+      "url": "https://www.nature.com/ngeo.rss",
+      "type": "rss",
+      "note": "Nature Geoscience",
+      "verified_at": "2026-11-29"
+    },
+    {
+      "name": "nature_reviews_earth_environ",
+      "display_name": "Nature Reviews Earth & Environment",
+      "category": "papers",
+      "enabled": true,
+      "url": "https://www.nature.com/natrevearthenviron.rss",
+      "type": "rss",
+      "note": "Nature Reviews Earth & Environment",
+      "verified_at": "2026-11-29"
+    },
+    {
+      "name": "comms_earth_env",
+      "display_name": "Communications Earth & Environment",
+      "category": "papers",
+      "enabled": true,
+      "url": "https://www.nature.com/commsenv.rss",
+      "type": "rss",
+      "note": "Communications Earth & Environment",
+      "verified_at": "2026-11-29"
+    },
+    {
+      "name": "nature_climate_change",
+      "display_name": "Nature Climate Change",
+      "category": "papers",
+      "enabled": true,
+      "url": "https://www.nature.com/nclimate.rss",
+      "type": "rss",
+      "note": "Nature Climate Change",
+      "verified_at": "2026-11-29"
+    },
+    {
+      "name": "aies",
+      "display_name": "AI in Earth Sciences (AIES)",
+      "category": "papers",
+      "enabled": true,
+      "url": "https://journals.ametsoc.org/journalissuetocrss/journals/aies/aies-overview.xml",
+      "type": "rss",
+      "note": "AI in Earth Sciences (AIES)",
+      "verified_at": "2026-11-29"
+    },
+    {
+      "name": "bams",
+      "display_name": "Bulletin of the American Meteorological Society",
+      "category": "papers",
+      "enabled": true,
+      "url": "https://journals.ametsoc.org/journalissuetocrss/journals/bams/bams-overview.xml",
+      "type": "rss",
+      "note": "Bulletin of the American Meteorological Society",
+      "verified_at": "2026-11-29"
+    },
+    {
+      "name": "essd",
+      "display_name": "Earth System Science Data (ESSD)",
+      "category": "papers",
+      "enabled": true,
+      "url": "https://essd.copernicus.org/articles/xml/rss2_0.xml",
+      "type": "rss",
+      "note": "Earth System Science Data (ESSD)",
+      "verified_at": "2026-11-29"
+    },
+    {
+      "name": "gmd",
+      "display_name": "Geoscientific Model Development (GMD)",
+      "category": "papers",
+      "enabled": true,
+      "url": "https://gmd.copernicus.org/xml/rss2_0.xml",
+      "type": "rss",
+      "note": "Geoscientific Model Development (GMD)",
+      "verified_at": "2026-11-29"
+    },
+    {
+      "name": "nhess",
+      "display_name": "Natural Hazards and Earth System Sciences (NHESS)",
+      "category": "papers",
+      "enabled": true,
+      "url": "https://nhess.copernicus.org/articles/xml/rss2_0.xml",
+      "type": "rss",
+      "note": "Natural Hazards and Earth System Sciences (NHESS)",
+      "verified_at": "2026-11-29"
+    },
+    {
+      "name": "james",
+      "display_name": "Journal of Advances in Modeling Earth Systems (JAMES)",
+      "category": "papers",
+      "enabled": true,
+      "url": "https://agupubs.onlinelibrary.wiley.com/feed/19422466/most-recent",
+      "type": "rss",
+      "note": "Journal of Advances in Modeling Earth Systems (JAMES)",
+      "verified_at": "2026-11-29"
+    },
+    {
+      "name": "agu_advances",
+      "display_name": "AGU Advances",
+      "category": "papers",
+      "enabled": true,
+      "url": "https://agupubs.onlinelibrary.wiley.com/feed/2576604x/most-recent",
+      "type": "rss",
+      "note": "AGU Advances",
+      "verified_at": "2026-11-29"
+    },
+    {
+      "name": "earth_space_science",
+      "display_name": "Earth and Space Science",
+      "category": "papers",
+      "enabled": true,
+      "url": "https://onlinelibrary.wiley.com/action/showFeed?jc=23335084&type=etoc&feed=rss",
+      "type": "rss",
+      "note": "Earth and Space Science",
+      "verified_at": "2026-11-29"
+    },
+    {
+      "name": "grl",
+      "display_name": "Geophysical Research Letters (GRL)",
+      "category": "papers",
+      "enabled": true,
+      "url": "https://onlinelibrary.wiley.com/action/showFeed?jc=19448007&type=etoc&feed=rss",
+      "type": "rss",
+      "note": "Geophysical Research Letters (GRL)",
+      "verified_at": "2026-11-29"
+    },
+    {
+      "name": "reviews_geophysics",
+      "display_name": "Reviews of Geophysics",
+      "category": "papers",
+      "enabled": true,
+      "url": "https://onlinelibrary.wiley.com/action/showFeed?jc=19449208&type=etoc&feed=rss",
+      "type": "rss",
+      "note": "Reviews of Geophysics",
+      "verified_at": "2026-11-29"
+    },
+    {
+      "name": "earths_future",
+      "display_name": "Earth's Future",
+      "category": "papers",
+      "enabled": true,
+      "url": "https://onlinelibrary.wiley.com/action/showFeed?jc=23284277&type=etoc&feed=rss",
+      "type": "rss",
+      "note": "Earth's Future",
+      "verified_at": "2026-11-29"
+    },
+    {
+      "name": "remote_sensing_environ",
+      "display_name": "Remote Sensing of Environment",
+      "category": "papers",
+      "enabled": true,
+      "url": "https://rss.sciencedirect.com/publication/science/00344257",
+      "type": "rss",
+      "note": "Remote Sensing of Environment",
+      "verified_at": "2026-11-29"
+    },
+    {
+      "name": "environ_modelling_software",
+      "display_name": "Environmental Modelling & Software",
+      "category": "papers",
+      "enabled": true,
+      "url": "https://rss.sciencedirect.com/publication/science/13648152",
+      "type": "rss",
+      "note": "Environmental Modelling & Software",
+      "verified_at": "2026-11-29"
+    },
+    {
+      "name": "nature_water",
+      "display_name": "Nature Water",
+      "category": "papers",
+      "enabled": true,
+      "url": "https://www.nature.com/natwater.rss",
+      "type": "rss",
+      "note": "Nature Water",
+      "verified_at": "2026-11-29"
+    },
+    {
+      "name": "hess",
+      "display_name": "Hydrology and Earth System Sciences (HESS)",
+      "category": "papers",
+      "enabled": true,
+      "url": "https://hess.copernicus.org/articles/xml/rss2_0.xml",
+      "type": "rss",
+      "note": "Hydrology and Earth System Sciences (HESS)",
+      "verified_at": "2026-11-29"
+    },
+    {
+      "name": "jhm",
+      "display_name": "Journal of Hydrometeorology (JHM)",
+      "category": "papers",
+      "enabled": true,
+      "url": "https://journals.ametsoc.org/journalissuetocrss/journals/hydr/hydr-overview.xml",
+      "type": "rss",
+      "note": "Journal of Hydrometeorology (JHM)",
+      "verified_at": "2026-11-29"
+    },
+    {
+      "name": "wrr",
+      "display_name": "Water Resources Research (WRR)",
+      "category": "papers",
+      "enabled": true,
+      "url": "https://onlinelibrary.wiley.com/action/showFeed?jc=19447973&type=etoc&feed=rss",
+      "type": "rss",
+      "note": "Water Resources Research (WRR)",
+      "verified_at": "2026-11-29"
+    },
+    {
+      "name": "hydrological_processes",
+      "display_name": "Hydrological Processes",
+      "category": "papers",
+      "enabled": true,
+      "url": "https://onlinelibrary.wiley.com/action/showFeed?jc=10991085&type=etoc&feed=rss",
+      "type": "rss",
+      "note": "Hydrological Processes",
+      "verified_at": "2026-11-29"
+    },
+    {
+      "name": "water_research",
+      "display_name": "Water Research",
+      "category": "papers",
+      "enabled": true,
+      "url": "https://rss.sciencedirect.com/publication/science/00431354",
+      "type": "rss",
+      "note": "Water Research",
+      "verified_at": "2026-11-29"
+    },
+    {
+      "name": "advances_water_resources",
+      "display_name": "Advances in Water Resources",
+      "category": "papers",
+      "enabled": true,
+      "url": "https://rss.sciencedirect.com/publication/science/03091708",
+      "type": "rss",
+      "note": "Advances in Water Resources",
+      "verified_at": "2026-11-29"
+    },
+    {
+      "name": "journal_hydrology",
+      "display_name": "Journal of Hydrology",
+      "category": "papers",
+      "enabled": true,
+      "url": "https://rss.sciencedirect.com/publication/science/00221694",
+      "type": "rss",
+      "note": "Journal of Hydrology",
+      "verified_at": "2026-11-29"
+    },
+    {
+      "name": "skxjz",
+      "display_name": "水科学进展",
+      "category": "papers",
+      "enabled": true,
+      "url": "http://skxjz.nhri.cn/article/current",
+      "type": "scrape",
+      "lookback_hours": 48,
+      "max_items": 30,
+      "note": "水科学进展",
+      "verified_at": "2026-11-29"
+    },
+    {
+      "name": "shuili_xuebao",
+      "display_name": "水利学报",
+      "category": "papers",
+      "enabled": true,
+      "url": "https://api.crossref.org/works?filter=issn:0559-9350&sort=updated&order=desc&rows=20",
+      "type": "api",
+      "parser": "crossref",
+      "lookback_hours": 720,
+      "max_items": 20,
+      "chinese_title_url": "https://www.sciengine.com/JHE/doi/{doi}",
+      "note": "水利学报",
+      "verified_at": "2026-11-29"
+    },
+    {
+      "name": "jwrmd",
+      "display_name": "Journal of Water Resources Planning and Management (JWRPM)",
+      "category": "papers",
+      "enabled": true,
+      "url": "https://api.crossref.org/works?filter=issn:0733-9496,type:journal-article&sort=updated&order=desc&rows=20",
+      "type": "api",
+      "parser": "crossref",
+      "lookback_hours": 720,
+      "max_items": 20,
+      "note": "Journal of Water Resources Planning and Management (JWRPM)",
+      "verified_at": "2026-11-29"
+    },
+    {
+      "name": "chinawater",
+      "display_name": "中国水利",
+      "category": "papers",
+      "enabled": true,
+      "url": "https://slzg.cbpt.cnki.net/portal/journal/portal/client/index",
+      "type": "scrape",
+      "lookback_hours": 48,
+      "max_items": 20,
+      "note": "中国水利",
+      "verified_at": "2026-11-29"
+    }
+  ]
+}

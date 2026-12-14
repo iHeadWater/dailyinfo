@@ -57,7 +57,7 @@ This page is generated from [`config/sources.json`](https://github.com/iHeadWate
 | dlut_yxfc | 大连理工大学 - 一线风采 | resource | scrape | False | 24 | https://news.dlut.edu.cn/yxfc.htm |
 | dlut_sche | 大连理工大学 - 建设工程学院 | resource | scrape | False | 24 | http://sche.dlut.edu.cn |
 | dlut_futureschool | 大连理工大学 - 未来技术学院 | resource | scrape | False | 24 | http://futureschool.dlut.edu.cn |
-| dlut_scidep | 大连理工大学 - 科学技术研究院 | resource | scrape | True | 720 | http://scidep.dlut.edu.cn/zytz.htm |
+| dlut_scidep | 大连理工大学 - 科学技术研究院 | funding | scrape | True | 720 | http://scidep.dlut.edu.cn/zytz.htm |
 | dlut_gs | 大连理工大学 - 研究生院通知 | resource | scrape | True | 720 | http://gs.dlut.edu.cn/yjspy/pygcguan_li/zytz.htm |
 | dlut_teach | 大连理工大学 - 教务处通知 | resource | scrape | True | 720 | https://teach.dlut.edu.cn/zhongyaotonggao/list.jsp?urltype=tree.TreeTempUrl&wbtreeid=1016 |
 | dlut_recruitment | 大连理工大学 - 招聘信息 | resource | api | True | 24 | https://job.dlut.edu.cn/f/recruitmentinfo/ajax_frontRecruitinfo |
@@ -66,3 +66,6 @@ This page is generated from [`config/sources.json`](https://github.com/iHeadWate
 | openreview_iclr_2027 | ICLR 2027 | conference | api | True | 24 | https://openreview.net/group?id=ICLR.cc%2F2027%2FConference |
 | openreview_icml_2027 | ICML 2027 | conference | api | True | 24 | https://openreview.net/group?id=ICML.cc%2F2027%2FConference |
 | openreview_neurips_2026 | NeurIPS 2026 | conference | api | True | 24 | https://openreview.net/group?id=NeurIPS.cc%2F2026%2FConference |
+| most_tztg | 科技部 - 通知公告 | funding | rss | True | 720 | http://rsshub:1200/dailyinfo/most/tztg |
+| nsfc_tzsm | 国家自然科学基金委 - 通知声明 | funding | rss | True | 720 | http://rsshub:1200/gov/nsfc/p1/3381/2822/tzsm1.html |
+| nsfc_zntg | 国家自然科学基金委 - 指南通告 | funding | rss | True | 720 | http://rsshub:1200/gov/nsfc/p1/3381/2824/zntg.html |

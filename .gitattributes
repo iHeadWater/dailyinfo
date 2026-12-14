@@ -1,0 +1,19 @@
+# Shell scripts and container entrypoints run on Linux/macOS. A CRLF shebang
+# fails there with "bad interpreter: ...^M", so pin LF regardless of a
+# contributor's core.autocrlf setting.
+*.sh text eol=lf
+deploy/dailyinfo-scheduler text eol=lf
+deploy/crontab.* text eol=lf
+Dockerfile.* text eol=lf
+
+# Batch files are the opposite: Windows-only.
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Images must never be line-ending-normalised or text-diffed.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.pdf binary

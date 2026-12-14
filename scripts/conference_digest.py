@@ -23,6 +23,7 @@ from typing import Callable, Iterable, Sequence
 from zoneinfo import ZoneInfo
 
 from paths import BRIEFINGS_DIR, CONFERENCE_DIR, PROJECT_ROOT
+from sources_config import ConfigError, PackError, SubscriptionError, load_config
 
 ONE_LINER_PROMPT_VERSION = 4
 MODEL_BATCH_SIZE = 10
@@ -380,7 +381,17 @@ def _default_summary_lookup(source: str, forum_ids: Sequence[str]) -> dict[str, 
 def _conference_sources() -> list[dict]:
     config_path = PROJECT_ROOT / "config" / "sources.json"
     try:
-        config = json.loads(config_path.read_text(encoding="utf-8"))
+        config = load_config(config_path)
+    except ConfigError as exc:
+        # Two different failures, deliberately split:
+        #   * the config file itself unreadable/unparsable -- this call used to
+        #     return [] for that, and the conference push already has its own
+        #     error reporting, so keep that behaviour;
+        #   * a bad pack or subscription -- new failure modes, which must NOT
+        #     read as "no new submissions".
+        if isinstance(exc, PackError) or isinstance(exc, SubscriptionError):
+            raise
+        return []
     except (OSError, ValueError):
         return []
     return [

@@ -1,0 +1,829 @@
+[
+  {
+    "name": "nature",
+    "display_name": "Nature",
+    "category": "papers",
+    "enabled": true,
+    "url": "https://www.nature.com/nature.rss",
+    "type": "rss"
+  },
+  {
+    "name": "nature_communications",
+    "display_name": "Nature Communications",
+    "category": "papers",
+    "enabled": true,
+    "url": "https://www.nature.com/ncomms.rss",
+    "type": "rss"
+  },
+  {
+    "name": "scientific_data",
+    "display_name": "Scientific Data",
+    "category": "papers",
+    "enabled": true,
+    "url": "https://www.nature.com/sdata.rss",
+    "type": "rss"
+  },
+  {
+    "name": "science_advances",
+    "display_name": "Science Advances",
+    "category": "papers",
+    "enabled": true,
+    "url": "https://www.science.org/action/showFeed?type=etoc&feed=rss&jc=sciadv",
+    "type": "rss"
+  },
+  {
+    "name": "science_news",
+    "display_name": "Science News",
+    "category": "papers",
+    "enabled": true,
+    "url": "https://www.science.org/rss/news_current.xml",
+    "type": "rss"
+  },
+  {
+    "name": "nature_machine_intelligence",
+    "display_name": "Nature Machine Intelligence",
+    "category": "papers",
+    "enabled": true,
+    "url": "https://www.nature.com/natmachintell.rss",
+    "type": "rss"
+  },
+  {
+    "name": "nature_reviews_physics",
+    "display_name": "Nature Reviews Physics",
+    "category": "papers",
+    "enabled": true,
+    "url": "https://www.nature.com/natrevphys.rss",
+    "type": "rss"
+  },
+  {
+    "name": "pnas",
+    "display_name": "PNAS",
+    "category": "papers",
+    "enabled": true,
+    "url": "https://www.pnas.org/action/showFeed?type=etoc&feed=rss&jc=PNAS",
+    "type": "rss"
+  },
+  {
+    "name": "science",
+    "display_name": "Science",
+    "category": "papers",
+    "enabled": true,
+    "url": "https://www.science.org/action/showFeed?type=etoc&feed=rss&jc=science",
+    "type": "rss"
+  },
+  {
+    "name": "nature_sustainability",
+    "display_name": "Nature Sustainability",
+    "category": "papers",
+    "enabled": true,
+    "url": "https://www.nature.com/natsustain.rss",
+    "type": "rss"
+  },
+  {
+    "name": "nature_geoscience",
+    "display_name": "Nature Geoscience",
+    "category": "papers",
+    "enabled": true,
+    "url": "https://www.nature.com/ngeo.rss",
+    "type": "rss"
+  },
+  {
+    "name": "nature_reviews_earth_environ",
+    "display_name": "Nature Reviews Earth & Environment",
+    "category": "papers",
+    "enabled": true,
+    "url": "https://www.nature.com/natrevearthenviron.rss",
+    "type": "rss"
+  },
+  {
+    "name": "comms_earth_env",
+    "display_name": "Communications Earth & Environment",
+    "category": "papers",
+    "enabled": true,
+    "url": "https://www.nature.com/commsenv.rss",
+    "type": "rss"
+  },
+  {
+    "name": "nature_climate_change",
+    "display_name": "Nature Climate Change",
+    "category": "papers",
+    "enabled": true,
+    "url": "https://www.nature.com/nclimate.rss",
+    "type": "rss"
+  },
+  {
+    "name": "aies",
+    "display_name": "AI in Earth Sciences (AIES)",
+    "category": "papers",
+    "enabled": true,
+    "url": "https://journals.ametsoc.org/journalissuetocrss/journals/aies/aies-overview.xml",
+    "type": "rss"
+  },
+  {
+    "name": "bams",
+    "display_name": "Bulletin of the American Meteorological Society",
+    "category": "papers",
+    "enabled": true,
+    "url": "https://journals.ametsoc.org/journalissuetocrss/journals/bams/bams-overview.xml",
+    "type": "rss"
+  },
+  {
+    "name": "essd",
+    "display_name": "Earth System Science Data (ESSD)",
+    "category": "papers",
+    "enabled": true,
+    "url": "https://essd.copernicus.org/articles/xml/rss2_0.xml",
+    "type": "rss"
+  },
+  {
+    "name": "gmd",
+    "display_name": "Geoscientific Model Development (GMD)",
+    "category": "papers",
+    "enabled": true,
+    "url": "https://gmd.copernicus.org/xml/rss2_0.xml",
+    "type": "rss"
+  },
+  {
+    "name": "nhess",
+    "display_name": "Natural Hazards and Earth System Sciences (NHESS)",
+    "category": "papers",
+    "enabled": true,
+    "url": "https://nhess.copernicus.org/articles/xml/rss2_0.xml",
+    "type": "rss"
+  },
+  {
+    "name": "james",
+    "display_name": "Journal of Advances in Modeling Earth Systems (JAMES)",
+    "category": "papers",
+    "enabled": true,
+    "url": "https://agupubs.onlinelibrary.wiley.com/feed/19422466/most-recent",
+    "type": "rss"
+  },
+  {
+    "name": "agu_advances",
+    "display_name": "AGU Advances",
+    "category": "papers",
+    "enabled": true,
+    "url": "https://agupubs.onlinelibrary.wiley.com/feed/2576604x/most-recent",
+    "type": "rss"
+  },
+  {
+    "name": "earth_space_science",
+    "display_name": "Earth and Space Science",
+    "category": "papers",
+    "enabled": true,
+    "url": "https://onlinelibrary.wiley.com/action/showFeed?jc=23335084&type=etoc&feed=rss",
+    "type": "rss"
+  },
+  {
+    "name": "grl",
+    "display_name": "Geophysical Research Letters (GRL)",
+    "category": "papers",
+    "enabled": true,
+    "url": "https://onlinelibrary.wiley.com/action/showFeed?jc=19448007&type=etoc&feed=rss",
+    "type": "rss"
+  },
+  {
+    "name": "reviews_geophysics",
+    "display_name": "Reviews of Geophysics",
+    "category": "papers",
+    "enabled": true,
+    "url": "https://onlinelibrary.wiley.com/action/showFeed?jc=19449208&type=etoc&feed=rss",
+    "type": "rss"
+  },
+  {
+    "name": "earths_future",
+    "display_name": "Earth's Future",
+    "category": "papers",
+    "enabled": true,
+    "url": "https://onlinelibrary.wiley.com/action/showFeed?jc=23284277&type=etoc&feed=rss",
+    "type": "rss"
+  },
+  {
+    "name": "remote_sensing_environ",
+    "display_name": "Remote Sensing of Environment",
+    "category": "papers",
+    "enabled": true,
+    "url": "https://rss.sciencedirect.com/publication/science/00344257",
+    "type": "rss"
+  },
+  {
+    "name": "environ_modelling_software",
+    "display_name": "Environmental Modelling & Software",
+    "category": "papers",
+    "enabled": true,
+    "url": "https://rss.sciencedirect.com/publication/science/13648152",
+    "type": "rss"
+  },
+  {
+    "name": "nature_water",
+    "display_name": "Nature Water",
+    "category": "papers",
+    "enabled": true,
+    "url": "https://www.nature.com/natwater.rss",
+    "type": "rss"
+  },
+  {
+    "name": "hess",
+    "display_name": "Hydrology and Earth System Sciences (HESS)",
+    "category": "papers",
+    "enabled": true,
+    "url": "https://hess.copernicus.org/articles/xml/rss2_0.xml",
+    "type": "rss"
+  },
+  {
+    "name": "jhm",
+    "display_name": "Journal of Hydrometeorology (JHM)",
+    "category": "papers",
+    "enabled": true,
+    "url": "https://journals.ametsoc.org/journalissuetocrss/journals/hydr/hydr-overview.xml",
+    "type": "rss"
+  },
+  {
+    "name": "wrr",
+    "display_name": "Water Resources Research (WRR)",
+    "category": "papers",
+    "enabled": true,
+    "url": "https://onlinelibrary.wiley.com/action/showFeed?jc=19447973&type=etoc&feed=rss",
+    "type": "rss"
+  },
+  {
+    "name": "hydrological_processes",
+    "display_name": "Hydrological Processes",
+    "category": "papers",
+    "enabled": true,
+    "url": "https://onlinelibrary.wiley.com/action/showFeed?jc=10991085&type=etoc&feed=rss",
+    "type": "rss"
+  },
+  {
+    "name": "water_research",
+    "display_name": "Water Research",
+    "category": "papers",
+    "enabled": true,
+    "url": "https://rss.sciencedirect.com/publication/science/00431354",
+    "type": "rss"
+  },
+  {
+    "name": "advances_water_resources",
+    "display_name": "Advances in Water Resources",
+    "category": "papers",
+    "enabled": true,
+    "url": "https://rss.sciencedirect.com/publication/science/03091708",
+    "type": "rss"
+  },
+  {
+    "name": "journal_hydrology",
+    "display_name": "Journal of Hydrology",
+    "category": "papers",
+    "enabled": true,
+    "url": "https://rss.sciencedirect.com/publication/science/00221694",
+    "type": "rss"
+  },
+  {
+    "name": "skxjz",
+    "display_name": "水科学进展",
+    "category": "papers",
+    "enabled": true,
+    "url": "http://skxjz.nhri.cn/article/current",
+    "type": "scrape",
+    "lookback_hours": 48,
+    "max_items": 30
+  },
+  {
+    "name": "shuili_xuebao",
+    "display_name": "水利学报",
+    "category": "papers",
+    "enabled": true,
+    "url": "https://api.crossref.org/works?filter=issn:0559-9350&sort=updated&order=desc&rows=20",
+    "type": "api",
+    "parser": "crossref",
+    "lookback_hours": 720,
+    "max_items": 20,
+    "chinese_title_url": "https://www.sciengine.com/JHE/doi/{doi}"
+  },
+  {
+    "name": "jwrmd",
+    "display_name": "Journal of Water Resources Planning and Management (JWRPM)",
+    "category": "papers",
+    "enabled": true,
+    "url": "https://api.crossref.org/works?filter=issn:0733-9496,type:journal-article&sort=updated&order=desc&rows=20",
+    "type": "api",
+    "parser": "crossref",
+    "lookback_hours": 720,
+    "max_items": 20
+  },
+  {
+    "name": "chinawater",
+    "display_name": "中国水利",
+    "category": "papers",
+    "enabled": true,
+    "url": "https://slzg.cbpt.cnki.net/portal/journal/portal/client/index",
+    "type": "scrape",
+    "lookback_hours": 48,
+    "max_items": 20
+  },
+  {
+    "name": "latent_space",
+    "display_name": "Latent Space AINews",
+    "category": "ai_news",
+    "enabled": true,
+    "prompt_template": "latent_space_ainews",
+    "use_content": true,
+    "lookback_hours": 48,
+    "max_content_chars": 60000,
+    "freshrss_category": "AI News",
+    "url": "https://latent.space/feed?section=ainews",
+    "type": "rss"
+  },
+  {
+    "name": "arxiv_cs_ai",
+    "display_name": "arXiv CS.AI",
+    "category": "arxiv",
+    "enabled": true,
+    "max_articles_per_batch": 10,
+    "max_batches": 50,
+    "url": "https://rss.arxiv.org/rss/cs.AI",
+    "type": "rss"
+  },
+  {
+    "name": "github_trending",
+    "display_name": "GitHub Trending",
+    "category": "code",
+    "enabled": true,
+    "url": "https://github.com/trending?since=daily",
+    "method": "GET",
+    "headers": {
+      "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36"
+    },
+    "selector": "article.Box-row",
+    "fields": {
+      "name": "h2 a",
+      "description": "p.col-9",
+      "language": "span[itemprop='programmingLanguage']",
+      "stars_today": "span.d-inline-block.float-sm-right"
+    },
+    "max_items": 25,
+    "type": "scrape"
+  },
+  {
+    "name": "huggingface_models",
+    "display_name": "HuggingFace Trending Models",
+    "category": "code",
+    "enabled": true,
+    "url": "https://huggingface.co/api/models",
+    "method": "GET",
+    "params": {
+      "sort": "trendingScore",
+      "direction": "-1",
+      "limit": 20
+    },
+    "extract": {
+      "fields": {
+        "name": "id",
+        "task": "pipeline_tag",
+        "likes": "likes",
+        "downloads": "downloads"
+      }
+    },
+    "max_items": 20,
+    "type": "api"
+  },
+  {
+    "name": "huggingface_datasets",
+    "display_name": "HuggingFace Trending Datasets",
+    "category": "code",
+    "enabled": true,
+    "url": "https://huggingface.co/api/datasets",
+    "method": "GET",
+    "params": {
+      "sort": "trendingScore",
+      "direction": "-1",
+      "limit": 10
+    },
+    "extract": {
+      "fields": {
+        "name": "id",
+        "likes": "likes",
+        "downloads": "downloads"
+      }
+    },
+    "max_items": 10,
+    "type": "api"
+  },
+  {
+    "name": "huggingface_spaces",
+    "display_name": "HuggingFace Trending Spaces",
+    "category": "code",
+    "enabled": true,
+    "url": "https://huggingface.co/api/spaces",
+    "method": "GET",
+    "params": {
+      "sort": "trendingScore",
+      "direction": "-1",
+      "limit": 10
+    },
+    "extract": {
+      "fields": {
+        "name": "id",
+        "likes": "likes",
+        "sdk": "sdk"
+      }
+    },
+    "max_items": 10,
+    "type": "api"
+  },
+  {
+    "name": "ruanyf_weekly",
+    "display_name": "阮一峰科技爱好者周刊",
+    "category": "code",
+    "enabled": true,
+    "prompt_template": "ruanyf_weekly",
+    "use_content": true,
+    "lookback_hours": 168,
+    "max_content_chars": 60000,
+    "title_contains": "科技爱好者周刊",
+    "url": "https://feeds.feedburner.com/ruanyifeng",
+    "type": "rss"
+  },
+  {
+    "name": "dlut_zhxw",
+    "display_name": "大连理工大学 - 综合新闻",
+    "category": "resource",
+    "enabled": false,
+    "news_group": "dlut_news",
+    "section": "综合新闻",
+    "url": "https://news.dlut.edu.cn/zhxw.htm",
+    "base_url": "https://news.dlut.edu.cn/",
+    "selector": "li.bg-mask",
+    "fields": {
+      "title": "h4 a.l2",
+      "url": "h4 a[href]",
+      "date_day": "time > span",
+      "date_ym": "time"
+    },
+    "date_format": "dlut_news",
+    "max_items": 10,
+    "type": "scrape"
+  },
+  {
+    "name": "dlut_rcpy",
+    "display_name": "大连理工大学 - 人才培养",
+    "category": "resource",
+    "enabled": false,
+    "news_group": "dlut_news",
+    "section": "人才培养",
+    "url": "https://news.dlut.edu.cn/rcpy.htm",
+    "base_url": "https://news.dlut.edu.cn/",
+    "selector": "li.bg-mask",
+    "fields": {
+      "title": "h4 a.l2",
+      "url": "h4 a[href]",
+      "date_day": "time > span",
+      "date_ym": "time"
+    },
+    "date_format": "dlut_news",
+    "max_items": 10,
+    "type": "scrape"
+  },
+  {
+    "name": "dlut_xsky",
+    "display_name": "大连理工大学 - 学术科研",
+    "category": "resource",
+    "enabled": false,
+    "news_group": "dlut_news",
+    "section": "学术科研",
+    "url": "https://news.dlut.edu.cn/xsky.htm",
+    "base_url": "https://news.dlut.edu.cn/",
+    "selector": "li.bg-mask",
+    "fields": {
+      "title": "h4 a.l2",
+      "url": "h4 a[href]",
+      "date_day": "time > span",
+      "date_ym": "time"
+    },
+    "date_format": "dlut_news",
+    "max_items": 10,
+    "type": "scrape"
+  },
+  {
+    "name": "dlut_hzjl",
+    "display_name": "大连理工大学 - 合作交流",
+    "category": "resource",
+    "enabled": false,
+    "news_group": "dlut_news",
+    "section": "合作交流",
+    "url": "https://news.dlut.edu.cn/hzjl.htm",
+    "base_url": "https://news.dlut.edu.cn/",
+    "selector": "li.bg-mask",
+    "fields": {
+      "title": "h4 a.l2",
+      "url": "h4 a[href]",
+      "date_day": "time > span",
+      "date_ym": "time"
+    },
+    "date_format": "dlut_news",
+    "max_items": 10,
+    "type": "scrape"
+  },
+  {
+    "name": "dlut_yxfc",
+    "display_name": "大连理工大学 - 一线风采",
+    "category": "resource",
+    "enabled": false,
+    "news_group": "dlut_news",
+    "section": "一线风采",
+    "url": "https://news.dlut.edu.cn/yxfc.htm",
+    "base_url": "https://news.dlut.edu.cn/",
+    "selector": "li.bg-mask",
+    "fields": {
+      "title": "h4 a.l2",
+      "url": "h4 a[href]",
+      "date_day": "time > span",
+      "date_ym": "time"
+    },
+    "date_format": "dlut_news",
+    "max_items": 10,
+    "type": "scrape"
+  },
+  {
+    "name": "dlut_sche",
+    "display_name": "大连理工大学 - 建设工程学院",
+    "category": "resource",
+    "enabled": false,
+    "news_group": "dlut_news",
+    "section": "学院动态",
+    "url": "http://sche.dlut.edu.cn",
+    "base_url": "http://sche.dlut.edu.cn/",
+    "selector": "div.sublist ul > li",
+    "fields": {
+      "title": "a",
+      "url": "a[href]",
+      "date": "span.date"
+    },
+    "date_format": "standard",
+    "max_items": 10,
+    "type": "scrape"
+  },
+  {
+    "name": "dlut_futureschool",
+    "display_name": "大连理工大学 - 未来技术学院",
+    "category": "resource",
+    "enabled": false,
+    "news_group": "dlut_news",
+    "section": "学院动态",
+    "url": "http://futureschool.dlut.edu.cn",
+    "base_url": "http://futureschool.dlut.edu.cn/",
+    "selector": "div.list ul > li",
+    "fields": {
+      "title": "div.name",
+      "url": "a[href]",
+      "date": "div.time"
+    },
+    "date_format": "dlut_future",
+    "max_items": 10,
+    "type": "scrape"
+  },
+  {
+    "name": "dlut_scidep",
+    "display_name": "大连理工大学 - 科学技术研究院",
+    "category": "resource",
+    "enabled": true,
+    "news_group": "dlut_notices",
+    "section": "科研项目申报",
+    "url": "http://scidep.dlut.edu.cn/zytz.htm",
+    "base_url": "http://scidep.dlut.edu.cn/",
+    "selector": "ul.tz-ul > li",
+    "fields": {
+      "title": "div.tz-ul-tt",
+      "url": "a[href]",
+      "date": "div.tz-ul-date"
+    },
+    "date_format": "dlut_scidep",
+    "lookback_hours": 720,
+    "max_items": 20,
+    "type": "scrape"
+  },
+  {
+    "name": "dlut_gs",
+    "display_name": "大连理工大学 - 研究生院通知",
+    "category": "resource",
+    "enabled": true,
+    "news_group": "dlut_notices",
+    "section": "研究生通知",
+    "url": "http://gs.dlut.edu.cn/yjspy/pygcguan_li/zytz.htm",
+    "base_url": "http://gs.dlut.edu.cn/",
+    "date_format": "standard",
+    "lookback_hours": 720,
+    "max_items": 20,
+    "include_keywords": [
+      "报名",
+      "申请",
+      "申报",
+      "项目",
+      "答辩",
+      "学籍",
+      "培养",
+      "交换",
+      "留学",
+      "公派",
+      "免修",
+      "评教",
+      "图像采集",
+      "考试",
+      "招生",
+      "录取"
+    ],
+    "exclude_keywords": [
+      "值班",
+      "放假"
+    ],
+    "type": "scrape"
+  },
+  {
+    "name": "dlut_teach",
+    "display_name": "大连理工大学 - 教务处通知",
+    "category": "resource",
+    "enabled": true,
+    "news_group": "dlut_notices",
+    "section": "教学通知",
+    "url": "https://teach.dlut.edu.cn/zhongyaotonggao/list.jsp?urltype=tree.TreeTempUrl&wbtreeid=1016",
+    "base_url": "https://teach.dlut.edu.cn/",
+    "date_format": "standard",
+    "lookback_hours": 720,
+    "max_items": 20,
+    "include_keywords": [
+      "申报",
+      "申请",
+      "基金",
+      "项目",
+      "奖励",
+      "教学成果",
+      "教改",
+      "教材",
+      "课程资源",
+      "竞赛",
+      "大赛",
+      "培训",
+      "留学",
+      "交换",
+      "报名",
+      "征集"
+    ],
+    "exclude_keywords": [
+      "转专业",
+      "评教",
+      "四六级",
+      "新生",
+      "本科生",
+      "大学生",
+      "试卷",
+      "公示",
+      "图像采集",
+      "放假",
+      "值班"
+    ],
+    "type": "scrape"
+  },
+  {
+    "name": "dlut_recruitment",
+    "display_name": "大连理工大学 - 招聘信息",
+    "category": "resource",
+    "enabled": true,
+    "url": "https://job.dlut.edu.cn/f/recruitmentinfo/ajax_frontRecruitinfo",
+    "list_url": "https://job.dlut.edu.cn/frontpage/dlut/html/recruitmentinfoList.html",
+    "method": "POST",
+    "params": {
+      "pageNo": 1,
+      "pageSize": 20,
+      "positionType": "1"
+    },
+    "extract": {
+      "fields": {
+        "title": "title",
+        "date": "startTime",
+        "deadline": "endTime"
+      }
+    },
+    "paginate": true,
+    "max_items": 100,
+    "max_articles_per_batch": 20,
+    "prompt_template": "recruitment",
+    "type": "api"
+  },
+  {
+    "name": "dlut_internship",
+    "display_name": "大连理工大学 - 实习信息",
+    "category": "resource",
+    "enabled": true,
+    "url": "https://job.dlut.edu.cn/f/recruitmentinfo/ajax_frontRecruitinfo",
+    "list_url": "https://job.dlut.edu.cn/frontpage/dlut/html/newsList.html",
+    "method": "POST",
+    "params": {
+      "pageNo": 1,
+      "pageSize": 20,
+      "positionType": "2"
+    },
+    "extract": {
+      "fields": {
+        "title": "title",
+        "date": "startTime",
+        "deadline": "endTime"
+      }
+    },
+    "paginate": true,
+    "max_items": 100,
+    "max_articles_per_batch": 20,
+    "prompt_template": "recruitment",
+    "type": "api"
+  },
+  {
+    "name": "dlut_transfer_recruitment",
+    "display_name": "大连理工大学 - 选调生",
+    "category": "resource",
+    "enabled": true,
+    "url": "https://job.dlut.edu.cn/f/recruitmentinfo/ajax_frontRecruitinfo",
+    "list_url": "https://job.dlut.edu.cn/frontpage/dlut/html/newsList.html",
+    "method": "POST",
+    "params": {
+      "pageNo": 1,
+      "pageSize": 20,
+      "positionType": "3"
+    },
+    "extract": {
+      "fields": {
+        "title": "title",
+        "date": "startTime",
+        "deadline": "endTime"
+      }
+    },
+    "paginate": true,
+    "max_items": 100,
+    "max_articles_per_batch": 20,
+    "prompt_template": "recruitment",
+    "type": "api"
+  },
+  {
+    "name": "openreview_iclr_2027",
+    "display_name": "ICLR 2027",
+    "category": "conference",
+    "type": "api",
+    "provider": "openreview",
+    "venue_id": "ICLR.cc/2027/Conference",
+    "url": "https://openreview.net/group?id=ICLR.cc%2F2027%2FConference",
+    "enabled": true,
+    "reviews": {
+      "rating_options": [
+        "1",
+        "2",
+        "3",
+        "4"
+      ]
+    }
+  },
+  {
+    "name": "openreview_icml_2027",
+    "display_name": "ICML 2027",
+    "category": "conference",
+    "type": "api",
+    "provider": "openreview",
+    "venue_id": "ICML.cc/2027/Conference",
+    "url": "https://openreview.net/group?id=ICML.cc%2F2027%2FConference",
+    "enabled": true,
+    "reviews": {
+      "rating_options": [
+        "1",
+        "2",
+        "3",
+        "4",
+        "5",
+        "6"
+      ]
+    }
+  },
+  {
+    "name": "openreview_neurips_2026",
+    "display_name": "NeurIPS 2026",
+    "category": "conference",
+    "type": "api",
+    "provider": "openreview",
+    "venue_id": "NeurIPS.cc/2026/Conference",
+    "url": "https://openreview.net/group?id=NeurIPS.cc%2F2026%2FConference",
+    "enabled": true,
+    "poll_interval_hours": 168,
+    "full_rescan_interval_days": 30,
+    "reviews": {
+      "rating_options": [
+        "1",
+        "2",
+        "3",
+        "4",
+        "5",
+        "6",
+        "7",
+        "8",
+        "9",
+        "10"
+      ]
+    }
+  }
+]

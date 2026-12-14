@@ -17,7 +17,6 @@ configuration; it writes nothing to disk.
 
 from __future__ import annotations
 
-import json
 import os
 import sys
 from pathlib import Path
@@ -39,8 +38,9 @@ _FILLER = "Test item: a model shipped, a tool changed, a paper landed. "
 
 def _deep_content_cap() -> int:
     """The largest content cap configured for a use_content source."""
-    cfg_path = REPO_ROOT / "config" / "sources.json"
-    cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+    from sources_config import load_config
+
+    cfg = load_config(REPO_ROOT / "config" / "sources.json", subscribed=False)
     caps = [
         s.get("max_content_chars", 12000)
         for s in cfg["sources"]

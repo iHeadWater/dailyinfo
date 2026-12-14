@@ -8,19 +8,19 @@ DailyInfo 是面向 AI for Science 研究者的自动化科研情报收集器。
 
 ## 工作原理
 
-一套编排系统，六条相互独立的信息流水线：
+一套编排系统，七条相互独立的信息流水线：
 
 ```text
 FreshRSS / 网页抓取 / API / OpenReview
   -> dailyinfo run
-  -> 五类 canonical PublicationStore
+  -> 六类 canonical PublicationStore（含资助通知）
      + 会议 SQLite + 评审简报
   -> dailyinfo push / publish --sink web|discord
   -> Discord + Web + 本地归档
 ```
 
-1. **采集** — 六条独立流水线从 40+ 个 feed、页面、API 和 OpenReview 拉取信息。一条流水线失败不影响其他。
-2. **归纳** — DeepSeek 生成中文摘要。五类常规内容会校验并写入每个类别/日期唯一的 canonical `PublicationBundle`；会议投稿和公开评审进入独立 SQLite，生成确定性清单和 AI 评审简报。
+1. **采集** — 七条独立流水线从 40+ 个 feed、页面、API 和 OpenReview 拉取信息。一条流水线失败不影响其他。
+2. **归纳** — DeepSeek 生成中文摘要。六类常规内容会校验并写入每个类别/日期唯一的 canonical `PublicationBundle`（资助通知不推 Discord）；会议投稿和公开评审进入独立 SQLite，生成确定性清单和 AI 评审简报。
 3. **推送** — `dailyinfo push` 发送 Discord，`dailyinfo publish --sink web` 发布 canonical Web bundle；会议只推每篇一句话的速览。投递状态独立、可重试。
 
 每天醒来,你的领域内值得关注的一切已经整理成一份中文摘要等你查看——不用刷 feed 阅读器,没有邮件轰炸,没有噪音。
@@ -29,10 +29,10 @@ FreshRSS / 网页抓取 / API / OpenReview
 
 | | |
 |---|---|
-| **六条流水线** | 期刊论文(30+ 期刊,含中文水利期刊)· AI 资讯 · arXiv CS.AI(每日最多 500 篇)· GitHub Trending + HuggingFace 模型 · 院所通知 · 会议投稿(ICLR 2027 / ICML 2027 / NeurIPS 2026) |
+| **七条流水线** | 期刊论文(30+ 期刊,含中文水利期刊)· AI 资讯 · arXiv CS.AI(每日最多 500 篇)· GitHub Trending + HuggingFace 模型 · 院所通知 · 会议投稿(ICLR 2027 / ICML 2027 / NeurIPS 2026)· 政府资助通知(截止日跟踪到过期) |
 | **评审感知的会议速览** | OpenReview 投稿、公开评审、decision、rebuttal、评分信号;Discord 每篇一句话,详细简报留在本地 |
 | **中文优先简报** | AI 生成中文摘要;主模型 API 故障时自动降级到智谱 GLM 备用模型 |
-| **配置驱动** | 在 `config/sources.json` 中添加 RSS、网页或 API 数据源,无需改代码 |
+| **配置驱动** | 数据源位于 `config/packs/*.json`；在数据根的 `subscription.json` 中启用信息源包与学科过滤,无需改代码。详见 `config/packs/README.md` |
 | **幂等,可安全重跑** | 已有今日简报的数据源自动跳过;已推送文件不会重复发送 |
 | **高容错** | 指数退避重试、AI 响应不完整时自动拆分批次、数据源级隔离 |
 | **自带调度** | 容器栈自己完成每日采集、生成与 Discord 推送;Web 发布由同仓库的宿主 launchd 任务执行(Node/git 在宿主上);外部 cron / agent runtime 仍可选用 |
@@ -123,7 +123,7 @@ docker compose up -d
 |------|------|
 | `dailyinfo install` | 校验环境并创建数据目录 |
 | `dailyinfo start` / `stop` / `restart` | 管理开发用 FreshRSS 容器 |
-| `dailyinfo run` | 运行全部六条流水线 |
+| `dailyinfo run` | 运行全部七条流水线 |
 | `dailyinfo run -p 1` | 流水线 1：期刊论文 |
 | `dailyinfo run -p 2` | 流水线 2：AI 资讯 |
 | `dailyinfo run -p 3` | 流水线 3：arXiv CS.AI |
@@ -131,6 +131,7 @@ docker compose up -d
 | `dailyinfo run -p 5` | 流水线 5：院所通知 |
 | `dailyinfo run -p 6` | 流水线 6：OpenReview 会议投稿 |
 | `dailyinfo run -p 6 --source openreview_iclr_2027` | 只跑一个会议源 |
+| `dailyinfo run -p 7` | 流水线 7：政府/资助通知（不推 Discord） |
 | `dailyinfo run -f all` | 强制重生全部数据源 |
 | `dailyinfo push` | 推送待处理简报到 Discord 并归档 |
 | `dailyinfo push -c conference` | 只推送会议速览 |
@@ -185,7 +186,7 @@ docker compose exec scheduler python -m scripts.scheduler healthcheck
 | 定时 `run` / `push` | dailyinfo `scheduler` 容器(默认);外部 cron、myopenclaw 或 agent runtime 可选 |
 | 定时 Web 发布 | dailyinfo 宿主 launchd 任务(macOS 默认);Linux 用 systemd timer/cron |
 
-> pipeline 6(会议)目前还没有加入 `deploy/crontab.*`。在调度 follow-up 完成前,需要手动运行 `dailyinfo run -p 6` 和 `dailyinfo push -c conference`,或自己加到外部 cron。
+> pipeline 6(会议)目前还没有加入 `deploy/crontab.*`。在调度 follow-up 完成前,需要手动运行 `dailyinfo run -p 6` 和 `dailyinfo push -c conference`,或自己加到外部 cron。pipeline 7(资助通知)已排入 04:45，且刻意不推 Discord：canonical 简报通过 MCP 读取，并由常规 Web 发布任务发布。
 
 ## 文档
 

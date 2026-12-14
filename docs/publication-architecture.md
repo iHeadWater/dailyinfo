@@ -498,9 +498,12 @@ The configured `DAILYINFO_WEB_REPO` must point to a persistent clean checkout of
 `dailyinfo-web`. `DAILYINFO_WEB_REMOTE` and `DAILYINFO_WEB_BRANCH` default to
 `git@github.com:iHeadWater/dailyinfo-web.git` and `main`. The publisher holds a
 process lock across fetch, fast-forward, generated-file write, Web validation,
-commit, and push. It rejects a wrong checkout root, branch, origin, dirty
-worktree, detached head, diverged/non-fast-forward history, and local commits
-that are not publisher commits.
+commit, and push, and `publish_to_web` holds a run-level lock across the whole
+run so concurrent entry points (launchd, self-check, manual re-publish) wait
+for each other instead of recording competing delivery failures. It rejects a
+wrong checkout root, branch, origin, dirty worktree, detached head,
+diverged/non-fast-forward history, and local commits that are not publisher
+commits.
 
 Only these generated paths are managed:
 

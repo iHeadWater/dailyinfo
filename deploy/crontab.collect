@@ -6,3 +6,4 @@
 45 3 * * * python -m scripts.scheduler run-job code
 0 4 * * * python -m scripts.scheduler run-job papers
 30 4 * * * python -m scripts.scheduler run-job ai_news
+45 4 * * * python -m scripts.scheduler run-job funding

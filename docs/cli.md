@@ -56,7 +56,7 @@ dailyinfo restart    # Restart the development FreshRSS
 ### Pipeline Execution
 
 ```bash
-dailyinfo run                      # Run all 6 pipelines
+dailyinfo run                      # Run all 7 pipelines
 dailyinfo run -p 1                 # Pipeline 1 (papers)
 dailyinfo run -p 2                 # Pipeline 2 (AI news)
 dailyinfo run -p 3                 # Pipeline 3 (arXiv CS.AI)
@@ -64,6 +64,7 @@ dailyinfo run -p 4                 # Pipeline 4 (code trending)
 dailyinfo run -p 5                 # Pipeline 5 (university news)
 dailyinfo run -p 6                 # Pipeline 6 (conference submissions)
 dailyinfo run -p 6 --source openreview_iclr_2027  # One conference source
+dailyinfo run -p 7                 # Pipeline 7 (funding notices; no Discord sink)
 dailyinfo run -f all               # Force regenerate every source today
 dailyinfo run -p 1 -f arxiv_cs_ai  # Force regenerate one source only
 ```
@@ -137,6 +138,10 @@ dailyinfo publish --sink web --force                # reconcile Web despite succ
 dailyinfo publish --sink discord                   # canonical Discord delivery
 dailyinfo publish --sink all                       # independent Discord + Web attempts
 ```
+
+并发调用会串行化：第二次 `publish --sink web` 会在 run-level 锁上等待（默认
+最多 600 秒），拿到锁后重新检查 delivery 状态；超时才报错退出，忙等期间不写
+delivery 失败记录。
 
 The Web sink requires `DAILYINFO_WEB_REPO` to name a persistent local
 `dailyinfo-web` checkout. Optional `DAILYINFO_WEB_REMOTE` and
@@ -229,6 +234,22 @@ FRESHRSS_PASSWORD=your_freshrss_password
 | `FRESHRSS_BASE_URL` | FreshRSS `base_url` for a new install (default `http://localhost`); keep it in sync with the published port |
 | `DAILYINFO_FALLBACK_MODEL` | Fallback LLM when the primary model returns empty (default `glm-5.3-flash`, a Zhipu model name) |
 
+### Funding notices (pipeline 7)
+
+Pipeline 7 不推 Discord；内容落在数据根的这些位置，便于人工检查：
+
+| 内容 | 路径 |
+|---|---|
+| 结构化台账（类型、截止日、抽取状态） | `$DAILYINFO_DATA_ROOT/funding/funding_notices.json` |
+| 人读版「申报与截止」 | `$DAILYINFO_DATA_ROOT/briefings/funding/funding_briefing_YYYY-MM-DD.md` |
+| canonical 正文（MCP / Web 读取） | `$DAILYINFO_DATA_ROOT/publications/briefings/YYYY/MM/DD/funding/briefing.md` |
+
+只读 MCP 在 `generated` 模式下提供 `dailyinfo_list_funding_notices`（typed `deadline` / `days_left`）；`dailyinfo_list_briefings` 也可传 `categories=["funding"]`。
+
+列表页里的 SSO/CAS 登录链接不会被当作通知：解析阶段就跳过，历史台账中已有的登录 URL 键会在下次运行自动清理。
+
+没有抽取到截止日的通知以源发布日期为起点计算 30 天有效期；超过后不再出现在简报、canonical bundle 和 MCP 默认列表里（台账保留，`include_expired=true` 仍可查到）。源日期缺失或无法解析时回退到首次收录日期；抽取失败或跳过的通知不会被老化，以免掩盖需要人工核对的公告。
+
 ## Scheduling
 
 生产环境默认由 dailyinfo 自己的 compose 栈调度（`scheduler` + supercronic + `deploy/crontab.*`），不再依赖宿主 cron。外部 cron、systemd timer 或 agent runtime 仍可用于自定义部署。
@@ -242,6 +263,7 @@ FRESHRSS_PASSWORD=your_freshrss_password
 | `dailyinfo run -p 4` | 03:45 | code trending |
 | `dailyinfo run -p 1` | 04:00 | papers |
 | `dailyinfo run -p 2` | 04:30 | AI news |
+| `dailyinfo run -p 7` | 04:45 | funding notices (canonical + MCP; no Discord) |
 | `push --categories ai_news,code,resource` | 05:30 | early push |
 | `push --categories papers` | 06:00 | papers push |
 | `push --categories arxiv` | 07:00 | arXiv push |
@@ -254,7 +276,7 @@ Web 发布不在容器 crontab 里：它需要宿主上的 Node 22、npm 和 git
 
 Linux 主机用等价的 systemd timer / cron 跑同一条命令即可。容器只负责采集、生成和 Discord 推送。
 
-> Pipeline 6（会议）暂未加入 `deploy/crontab.*`。在 follow-up #101 完成前，需要手动运行 `dailyinfo run -p 6` 和 `dailyinfo push -c conference`，或自己加到外部 cron。
+> Pipeline 6（会议）暂未加入 `deploy/crontab.*`。在 follow-up #101 完成前，需要手动运行 `dailyinfo run -p 6` 和 `dailyinfo push -c conference`，或自己加到外部 cron。Pipeline 7（资助通知）已排入 04:45；它不推 Discord，canonical 简报由 MCP 读取、由常规 Web 发布任务发布。
 
 外置调度示例（包含 pipeline 6）：
 

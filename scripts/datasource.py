@@ -14,6 +14,8 @@ import unicodedata
 from typing import Optional
 from zoneinfo import ZoneInfo
 
+from url_guards import is_login_url
+
 _BEIJING_TZ = ZoneInfo("Asia/Shanghai")
 
 
@@ -72,6 +74,54 @@ def strip_html(text: str) -> str:
     text = re.sub(r"\n{3,}", "\n\n", text)
     text = re.sub(r"[ \t]+", " ", text)
     return text.strip()
+
+
+DETAIL_USER_AGENT = (
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
+    "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Safari/537.36"
+)
+_DETAIL_BODY_START = re.compile(r"<div[^>]*\bid=[\"']vsb_content[\"'][^>]*>", re.I)
+_DETAIL_BODY_END = re.compile(r"<div[^>]*\bid=[\"']div_vote_id[\"']", re.I)
+_TRUNCATION_MARKER = "\n\n[... content truncated ...]"
+
+
+def fetch_detail_text(url: str, *, max_chars: int = 12000, timeout: int = 20) -> str:
+    """Fetch one notice detail page and return its article body as plain text.
+
+    The site wraps the article in ``#vsb_content``; the surrounding page holds
+    navigation and unrelated links, whose dates would otherwise reach the
+    deadline extractor and look like candidate deadlines.
+    """
+    if not isinstance(url, str) or not url.strip().lower().startswith(
+        ("http://", "https://")
+    ):
+        raise ValueError("detail URL must be an absolute http(s) URL")
+    if isinstance(max_chars, bool) or not isinstance(max_chars, int) or max_chars < 100:
+        raise ValueError("max_chars must be an integer >= 100")
+    resp = requests.get(url, timeout=timeout, headers={"User-Agent": DETAIL_USER_AGENT})
+    resp.encoding = resp.apparent_encoding or "utf-8"
+    resp.raise_for_status()
+    final_url = resp.url or url
+    if is_login_url(final_url):
+        raise ValueError("detail page is a login page; cannot read the notice body")
+    html = resp.text
+    start = _DETAIL_BODY_START.search(html)
+    if start is None:
+        # A whole-page fallback would feed navigation dates to the deadline
+        # extractor, which could then anchor a wrong deadline. Fail closed.
+        raise ValueError("detail page has no #vsb_content article body")
+    end = _DETAIL_BODY_END.search(html, start.end())
+    html = html[start.end() : end.start() if end else len(html)]
+    text = strip_html(html)
+    if len(text) > max_chars:
+        cut = max(
+            text.rfind(" ", 0, max_chars),
+            text.rfind("\n", 0, max_chars),
+            max_chars - 500,
+            max_chars // 2,
+        )
+        text = text[:cut] + _TRUNCATION_MARKER
+    return text
 
 
 def _normalise_filter_text(value: str) -> str:
@@ -262,6 +312,10 @@ _DATE_PARSERS = {
     "dlut_recruitment": _parse_date_dlut_recruitment,
 }
 
+# A listing item's metadata must stay inside its own <a>; the aside menu's
+# SSO link sits in a separate <li> and must not absorb a notice's date/title.
+_SAME_ANCHOR_GAP = r"(?:(?!</a>)[\s\S])*?"
+
 
 # ---------------------------------------------------------------------------
 # DataSource base class
@@ -425,6 +479,26 @@ class RSSDataSource(DataSource):
                 f"{self.name}: max_content_chars must be >= 200, got {raw_cap}"
             )
         self.max_content_chars: int = raw_cap
+        # The deep-content window started as a token fuse for the AINews digest
+        # (one long article a day). A notice column carries 25 short items, so
+        # the count is per-source; the default keeps the digest's behaviour.
+        raw_items = config.get("max_content_items", 3)
+        if isinstance(raw_items, bool) or not isinstance(raw_items, (int, str)):
+            # int() would silently floor 3.7 and turn True into 1.
+            raise ValueError(
+                f"{self.name}: max_content_items must be an integer, got {raw_items!r}"
+            )
+        try:
+            raw_items = int(raw_items)
+        except (TypeError, ValueError, OverflowError):
+            raise ValueError(
+                f"{self.name}: max_content_items must be an integer, got {raw_items!r}"
+            ) from None
+        if raw_items < 1:
+            raise ValueError(
+                f"{self.name}: max_content_items must be >= 1, got {raw_items}"
+            )
+        self.max_content_items: int = raw_items
 
     def fetch(self) -> list[Item]:
         if not self._db:
@@ -453,8 +527,8 @@ class RSSDataSource(DataSource):
         if self.use_content:
             rows = self._db.execute(
                 f"SELECT title, content, link, date, {guid_select} FROM entry "
-                f"{where_sql} ORDER BY date DESC LIMIT 3",
-                where_params,
+                f"{where_sql} ORDER BY date DESC LIMIT ?",
+                [*where_params, self.max_content_items],
             ).fetchall()
             items = []
             for row in rows:
@@ -900,9 +974,14 @@ class ScrapeDataSource(DataSource):
         elif name == "dlut_scidep":
             rgx = re.compile(
                 r'<li[^>]*>\s*<a[^>]+href=["\']([^"\']+)["\'][^>]*>'
-                r'[\s\S]*?<div[^>]*class=["\'][^"\']*tz-ul-date[^"\']*["\'][^>]*>([\s\S]*?)</div>'
-                r'[\s\S]*?<div[^>]*class=["\'][^"\']*tz-ul-tt[^"\']*["\'][^>]*>([^<]+)</div>'
-                r"[\s\S]*?</a>\s*</li>",
+                + _SAME_ANCHOR_GAP
+                + r'<div[^>]*class=["\'][^"\']*tz-ul-date[^"\']*["\'][^>]*>('
+                + _SAME_ANCHOR_GAP
+                + r")</div>"
+                + _SAME_ANCHOR_GAP
+                + r'<div[^>]*class=["\'][^"\']*tz-ul-tt[^"\']*["\'][^>]*>([^<]+)</div>'
+                + _SAME_ANCHOR_GAP
+                + r"</a>\s*</li>",
                 re.I,
             )
             for m in rgx.finditer(page_html):

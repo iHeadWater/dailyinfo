@@ -135,6 +135,15 @@ Publication 依据独立 delivery state 实现正常重跑 no-op；`pushed/` 仍
 - **公开性**: 只存 `readers` 包含 `everyone` 的回复；每个会期必须声明 `reviews.rating_options`
 - **调度**: pipeline 6 暂未加入 `deploy/crontab.*`，目前需手动运行或由外部 cron 触发（follow-up #101）
 
+### Pipeline 7: Government Funding Notices
+- **Input**: NSFC / MOST via RSSHub；DLUT 科学技术研究院（`dlut_scidep`）详情页
+- **Store**: `funding/funding_notices.json`（按通知 URL 的台账）+ `funding/source_health.json`
+- **Output**: `briefings/funding/funding_briefing_{date}.md` + canonical `funding-{date}` bundle
+- **No Discord sink**: MCP 与 Web 发布读取 canonical bundle
+- **Identity**: SSO/CAS 登录链接不会成为台账键；解析阶段跳过，历史登录键在下次运行清理
+- **Freshness**: 台账保存源发布日期 `published`；无截止日的通知只保留 30 天，之后不再进入简报、canonical bundle 和 MCP 默认视图（台账仍保留，`include_expired=true` 可查）。源日期缺失时回退到 `first_seen`；抽取失败/跳过的记录不参与老化
+- **调度**: 04:45（`run-job funding`）
+
 ## Discord Channel Mapping
 
 频道 ID 由 `.env` 配置（不在代码里硬编码）：
@@ -181,7 +190,9 @@ briefings, and pushes a compact digest. It does not create a
 The Web sink writes only `src/content/items/generated/` and
 `src/content/briefings/generated/` in the configured persistent checkout. It
 requires a clean expected branch/origin, uses fetch plus fast-forward only,
-holds a process lock across the complete transaction, runs validation/test/
-check/build before committing, and records sink state separately under
-`deliveries/web/`. A Web push failure never rolls back Discord, and a Discord
+holds a per-briefing process lock across each transaction and a run-level lock
+across the whole publish run, runs validation/test/check/build before
+committing, and records sink state separately under `deliveries/web/`. The
+run-level lock waits up to 600 seconds for a concurrent entry point and exits
+non-zero on timeout without writing delivery state. A Web push failure never rolls back Discord, and a Discord
 failure never rolls back a successful Web commit.

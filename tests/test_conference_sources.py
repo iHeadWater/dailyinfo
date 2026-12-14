@@ -1,13 +1,16 @@
 """The conference slice is deliberately narrow; config is the contract."""
 
-import json
 from pathlib import Path
+
+from sources_config import load_config
 
 SOURCES_JSON = Path(__file__).resolve().parents[1] / "config" / "sources.json"
 
 
 def _config():
-    return json.loads(SOURCES_JSON.read_text(encoding="utf-8"))
+    # Sources live in config/packs/; the shared settings stay in sources.json.
+    # The loader returns both, so assertions below are unchanged.
+    return load_config(SOURCES_JSON)
 
 
 def _conference_sources():

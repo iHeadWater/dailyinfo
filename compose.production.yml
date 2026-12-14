@@ -8,6 +8,10 @@ services:
       TZ: Asia/Shanghai
       CRON_MIN: "${FRESHRSS_CRON_MIN:-*/15}"
       ENABLE_ACCESS_LOG: "0"
+      # Funding feeds live on the compose network (http://rsshub:1200/...).
+      # FreshRSS 1.30 SSRF guard rejects private hosts unless allowlisted
+      # (SimplePie: "URL is not allowed to be resolved").
+      INTERNAL_HOST_ALLOWLIST: "rsshub:1200"
       # No-op on an already-installed data directory; the account name comes
       # from FRESHRSS_USER in .env (default: collector). Do not also set
       # FRESHRSS_USER on this service: the image entrypoint feeds it to
@@ -32,6 +36,47 @@ services:
       timeout: 5s
       retries: 5
       start_period: 60s
+    mem_limit: 512m
+    cpus: 1.0
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+
+  rsshub:
+    # Turns sites without a feed into RSS. NSFC has an upstream route; MOST does
+    # not, so it is served by the private route mounted below.
+    # Pinned like FreshRSS: a floating tag would let gov parsing drift silently.
+    image: ${RSSHUB_IMAGE:-diygod/rsshub:2026-11-29}
+    container_name: dailyinfo-rsshub
+    restart: unless-stopped
+    environment:
+      TZ: Asia/Shanghai
+      NODE_ENV: production
+      CACHE_TYPE: memory
+      # Must match the mount target below.
+      USER_ROUTES_PATH: /app/user-routes
+    volumes:
+      # Under /app, NOT /routes: Node resolves node_modules upward from the
+      # file, so only a path inside /app can see cheerio/ofetch. Verified —
+      # mounting elsewhere aborts boot with "Cannot find package 'cheerio'".
+      - type: bind
+        source: ./deploy/rsshub-routes
+        target: /app/user-routes
+        read_only: true
+    # No host port: FreshRSS reaches it by name on the compose network.
+    # The image ships only node (no curl/wget), so node is the HTTP client.
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "require('http').get('http://127.0.0.1:1200/healthz',r=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))"
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
     mem_limit: 512m
     cpus: 1.0
     logging:

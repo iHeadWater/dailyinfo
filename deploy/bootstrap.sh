@@ -23,6 +23,7 @@ mkdir -p \
     "$root/publications" \
     "$root/deliveries" \
     "$root/state" \
+    "$root/funding" \
     "$secrets"
 
 if [ "$(uname -s)" = "Darwin" ]; then
@@ -40,10 +41,11 @@ chown -R 33:33 \
     "$root/pushed" \
     "$root/publications" \
     "$root/deliveries" \
-    "$root/state"
-chgrp -R 10001 "$root/publications" "$root/deliveries"
-chmod -R g+rX "$root/publications" "$root/deliveries"
-find "$root/publications" "$root/deliveries" -type d -exec chmod 2755 {} +
+    "$root/state" \
+    "$root/funding"
+chgrp -R 10001 "$root/publications" "$root/deliveries" "$root/funding"
+chmod -R g+rX "$root/publications" "$root/deliveries" "$root/funding"
+find "$root/publications" "$root/deliveries" "$root/funding" -type d -exec chmod 2755 {} +
 chown 10001:10001 "$secrets"
 chmod 700 "$secrets"
 

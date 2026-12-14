@@ -277,3 +277,88 @@ def test_slow_catalog_read_does_not_block_health(tmp_path, monkeypatch):
                             await call
 
     asyncio.run(run())
+
+
+def test_delivered_mode_does_not_expose_the_funding_tool(tmp_path):
+    async def run():
+        path = keys_file(tmp_path)
+        root = tmp_path / "root"
+        funding = root / "funding"
+        funding.mkdir(parents=True)
+        app = create_app(
+            ReadOnlyQueries(root, visibility="delivered", funding_dir=funding),
+            path,
+            allowed_hosts=["testserver"],
+        )
+        async with app.router.lifespan_context(app):
+            async with httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=app),
+                base_url="http://testserver",
+                headers={"Authorization": f"Bearer {KEY_A}"},
+            ) as http:
+                async with streamable_http_client(
+                    "http://testserver/mcp", http_client=http
+                ) as (reader, writer, _session_id):
+                    async with ClientSession(reader, writer) as session:
+                        await session.initialize()
+                        discovered = (await session.list_tools()).tools
+                        assert {tool.name for tool in discovered} == TOOLS
+
+    asyncio.run(run())
+
+
+def test_generated_mode_with_a_funding_dir_exposes_typed_notices(tmp_path):
+    async def run():
+        path = keys_file(tmp_path)
+        root = tmp_path / "root"
+        funding = root / "funding"
+        funding.mkdir(parents=True)
+        (funding / "funding_notices.json").write_text(
+            json.dumps(
+                {
+                    "https://www.nsfc.gov.cn/publish/portal0/tab442/info1.htm": {
+                        "title": "关于组织申报 2099 年度项目的通知",
+                        "source": "nsfc_tzsm",
+                        "notice_type": "申报指南",
+                        "deadline": "2099-01-01",
+                        "deadline_kind": "official",
+                        "summary": "申请人提交材料",
+                        "first_seen": "2098-12-01",
+                        "extract_status": "ok",
+                    }
+                },
+                ensure_ascii=False,
+            ),
+            encoding="utf-8",
+        )
+        app = create_app(
+            ReadOnlyQueries(root, visibility="generated", funding_dir=funding),
+            path,
+            allowed_hosts=["testserver"],
+        )
+        async with app.router.lifespan_context(app):
+            async with httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=app),
+                base_url="http://testserver",
+                headers={"Authorization": f"Bearer {KEY_A}"},
+            ) as http:
+                async with streamable_http_client(
+                    "http://testserver/mcp", http_client=http
+                ) as (reader, writer, _session_id):
+                    async with ClientSession(reader, writer) as session:
+                        await session.initialize()
+                        discovered = (await session.list_tools()).tools
+                        assert {tool.name for tool in discovered} == TOOLS | {
+                            "dailyinfo_list_funding_notices"
+                        }
+                        result = await session.call_tool(
+                            "dailyinfo_list_funding_notices", {}
+                        )
+                        assert not result.isError
+                        notices = result.structuredContent["notices"]
+                        assert len(notices) == 1
+                        assert notices[0]["notice_type"] == "申报指南"
+                        assert notices[0]["deadline"] == "2099-01-01"
+                        assert notices[0]["days_left"] > 0
+
+    asyncio.run(run())

@@ -551,3 +551,29 @@ def test_no_model_generation_uses_extractive_fallback(tmp_path):
 
     assert "这是测试论文做了什么" in digests[0].content
     assert digests[0].papers[0].fallback is True
+
+
+def test_an_unreadable_config_still_degrades_to_no_sources(tmp_path, monkeypatch):
+    """Pre-existing behaviour: a missing/unparsable config file yields []."""
+    import conference_digest as cd
+
+    monkeypatch.setattr(cd, "PROJECT_ROOT", tmp_path)
+
+    assert cd._conference_sources() == []
+
+
+def test_a_broken_pack_does_not_read_as_no_new_submissions(tmp_path, monkeypatch):
+    """A bad pack is a new failure mode; it must raise, not look like a quiet day."""
+    import pytest
+
+    import conference_digest as cd
+    from sources_config import PackError
+
+    config = tmp_path / "config"
+    (config / "packs").mkdir(parents=True)
+    (config / "sources.json").write_text("{}", encoding="utf-8")
+    (config / "packs" / "broken.json").write_text("{not json", encoding="utf-8")
+    monkeypatch.setattr(cd, "PROJECT_ROOT", tmp_path)
+
+    with pytest.raises(PackError):
+        cd._conference_sources()

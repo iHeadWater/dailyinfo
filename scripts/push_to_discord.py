@@ -21,6 +21,7 @@ from publication import (
     PublicationStore,
     sanitize_error,
 )
+from sources_config import load_config
 
 DISCORD_API = "https://discord.com/api/v10"
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -669,10 +670,7 @@ def _load_category_config(category):
     scan degradation.
     """
     try:
-        with open(SOURCES_JSON, encoding="utf-8") as f:
-            cfg = json.load(f)
-        if not isinstance(cfg, dict):
-            raise ValueError(f"top level must be an object, got {type(cfg).__name__}")
+        cfg = load_config(SOURCES_JSON)
         sources = [
             source
             for source in cfg.get("sources", [])

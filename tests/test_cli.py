@@ -109,12 +109,14 @@ def test_install_creates_workspace_dirs(cli_mod, tmp_path, monkeypatch):
     result = CliRunner().invoke(cli_mod.cli, ["install"])
     assert result.exit_code == 0
 
-    from paths import BRIEFINGS_DIR, FRESHRSS_DATA, PUSHED_DIR
+    from paths import BRIEFINGS_DIR, FRESHRSS_DATA, FUNDING_DIR, PUSHED_DIR
 
     assert FRESHRSS_DATA.exists()
     for cat in ("papers", "ai_news", "code", "resource", "arxiv"):
         assert (BRIEFINGS_DIR / cat).is_dir()
         assert (PUSHED_DIR / cat).is_dir()
+    assert (BRIEFINGS_DIR / "funding").is_dir()
+    assert FUNDING_DIR.is_dir()
 
 
 def test_status_reports_file_counts(cli_mod):
@@ -208,6 +210,16 @@ def test_run_accepts_pipeline_6(cli_mod):
     assert pipeline_calls[0][-2:] == ["--pipeline", "6"]
 
 
+def test_run_accepts_pipeline_7(cli_mod):
+    result = CliRunner().invoke(cli_mod.cli, ["run", "-p", "7"])
+    assert result.exit_code == 0, result.output
+
+    calls = cli_mod.__test_calls__
+    pipeline_calls = [c for c in calls if any("run_pipelines.py" in part for part in c)]
+    assert pipeline_calls
+    assert pipeline_calls[0][-2:] == ["--pipeline", "7"]
+
+
 def test_run_forwards_source_filters(cli_mod):
     result = CliRunner().invoke(
         cli_mod.cli,
@@ -238,6 +250,13 @@ def test_conference_is_status_visible_and_a_daily_push_category(cli_mod):
     assert "conference" in cli_mod.STATUS_CATEGORIES
     assert "conference" in pd.DAILY_CATEGORIES
     assert "conference" in pd.ALL_CATEGORIES
+
+
+def test_funding_is_not_a_discord_push_category(cli_mod):
+    import push_to_discord as pd
+
+    assert "funding" not in pd.DAILY_CATEGORIES
+    assert "funding" not in pd.ALL_CATEGORIES
 
 
 def test_push_invokes_push_script(cli_mod):

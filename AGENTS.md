@@ -17,9 +17,10 @@ FreshRSS / 网页抓取 / API / OpenReview
   -> 本地归档 + delivery state
 ```
 
-六条流水线互相独立：papers、ai_news、arxiv、code、resource、conference。
-常规五类进入 canonical `PublicationStore`；会议投稿与公开评审进入独立
-`conference/conference.sqlite3`，只推每篇一句话的速览。
+七条流水线互相独立：papers、ai_news、arxiv、code、resource、conference、funding。
+常规六类（含 funding）进入 canonical `PublicationStore`；会议投稿与公开评审进入独立
+`conference/conference.sqlite3`，只推每篇一句话的速览。funding 不推 Discord：
+台账与 canonical 简报供 MCP / Web 读取。
 
 ---
 
@@ -28,7 +29,8 @@ FreshRSS / 网页抓取 / API / OpenReview
 - 每日采集/生成/Discord 推送由 dailyinfo 自己的 `scheduler` 容器负责：
   supercronic 读 `deploy/crontab.*`，`scripts/scheduler.py` 记账、补跑、healthcheck。
 - 当前 `crontab.full`：03:00 arxiv、03:30 resource、03:45 code、04:00 papers、
-  04:30 ai_news、05:30/06:00/07:00 三次 Discord push。
+  04:30 ai_news、04:45 funding、05:30/06:00/07:00 三次 Discord push。
+  funding 只生成 canonical + 台账，不推 Discord。
 - Web 发布不在容器里：宿主 launchd 任务每天 07:40 运行
   `dailyinfo publish --sink web`（macOS 用 `deploy/launchd/install-web-publish.sh`；
   Linux 用 systemd timer/cron）。它需要宿主上的 Node 22、npm 和 git push 凭据。
@@ -70,6 +72,7 @@ dailyinfo run -p 3   # arxiv
 dailyinfo run -p 4   # code
 dailyinfo run -p 5   # resource
 dailyinfo run -p 6   # conference
+dailyinfo run -p 7   # funding (no Discord)
 
 # Discord / Web
 dailyinfo push

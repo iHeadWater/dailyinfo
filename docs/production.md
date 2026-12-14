@@ -25,6 +25,7 @@ docker compose up -d
 | 服务 | 职责 | 触发方式 |
 |---|---|---|
 | `freshrss` | 内部 RSS 采集 | 容器内每 15 分钟刷新 |
+| `rsshub` | 把没有 feed 的政府站点转成 RSS（NSFC 走上游路由，科技部走私有路由） | 由 FreshRSS 按需拉取 |
 | `scheduler` | 常驻；supercronic 读 crontab，`scripts/scheduler.py` 记账、补跑、健康检查 | `deploy/crontab.full` |
 | `collector` | 手工排障的一次性任务（`profiles: [jobs]`），与 scheduler 共用锁 | 手动 |
 | `dailyinfo-mcp` | 只读 MCP | 不调度 |
@@ -36,15 +37,20 @@ docker compose up -d
 
 | 值 | crontab | 行为 |
 |---|---|---|
-| `full`（默认） | `deploy/crontab.full` | 5 个 run + 3 个 Discord push；需要 `.env` 里的 `DISCORD_BOT_TOKEN` |
-| `collect` | `deploy/crontab.collect` | 只跑 5 个 run，不推送；供只经 MCP 消费的部署使用 |
+| `full`（默认） | `deploy/crontab.full` | 6 个 run + 3 个 Discord push；需要 `.env` 里的 `DISCORD_BOT_TOKEN` |
+| `collect` | `deploy/crontab.collect` | 只跑 6 个 run，不推送；供只经 MCP 消费的部署使用 |
 
-> 当前 crontab 只覆盖 pipeline 1–5。Pipeline 6（OpenReview 会议）尚未接入
+> 当前 crontab 覆盖 pipeline 1–5 和 7（funding，04:45，不推 Discord）。Pipeline 6（OpenReview 会议）尚未接入
 > scheduler，需手动执行 `dailyinfo run -p 6` / `dailyinfo push -c conference`，
 > 或由外部 cron 触发；follow-up 见 #101。
+>
+> funding 只把通知正文 URL 当作台账键：SSO/CAS 登录链接在解析阶段就会被跳过，
+> 历史台账里的登录键会在下次运行时清理。没有截止日的通知按源发布日期只保留
+> 30 天（日期缺失时回退到首次收录日），之后不再进入简报与 MCP 默认视图，
+> 避免每晚重发过期通告；抽取失败的记录不参与老化。
 
 full 模式启动时校验 `DISCORD_BOT_TOKEN`；缺失则容器退出并提示改用
-`collect`，不会出现“前 5 个任务成功、3 次推送全失败”的半套状态。
+`collect`，不会出现“前 6 个任务成功、3 次推送全失败”的半套状态。
 
 Web 发布不受这个模式影响：无论 `full` 还是 `collect`，它都由宿主任务单独触发。
 
@@ -68,7 +74,11 @@ cd <dailyinfo checkout> && uv run dailyinfo publish --sink web
 ```
 
 日志在 `logs/dailyinfo-web-publish.log`。任务在当天 Web delivery 已成功时会
-自动 skip，重复触发是幂等的。卸载：
+自动 skip，重复触发是幂等的。
+
+整个发布运行还持有一把 run-level 锁。若 07:40 的任务尚未结束，手动补发或宿主
+07:45 自检触发的第二个进程会最多等待 600 秒，然后串行执行；只有超时才报错
+退出。忙等期间不会写入任何 delivery 失败记录。卸载：
 
 ```bash
 ./deploy/launchd/uninstall-web-publish.sh
@@ -104,6 +114,7 @@ interpolation 使用：
 
 ```dotenv
 FRESHRSS_IMAGE=freshrss/freshrss:1.30.4
+RSSHUB_IMAGE=diygod/rsshub:2026-11-29
 DAILYINFO_IMAGE=dailyinfo-producer:<tag>
 DAILYINFO_DATA_ROOT=/srv/dailyinfo
 DAILYINFO_MCP_SECRETS_DIR=/srv/dailyinfo/secrets/mcp

@@ -1,0 +1,20 @@
+{
+  "pack": "arxiv",
+  "level": "general",
+  "disciplines": "all",
+  "provenance": "bulk-migrated from config/sources.json on 2026-11-29; note/verified_at were filled mechanically and still need a human re-verification pass",
+  "sources": [
+    {
+      "name": "arxiv_cs_ai",
+      "display_name": "arXiv CS.AI",
+      "category": "arxiv",
+      "enabled": true,
+      "max_articles_per_batch": 10,
+      "max_batches": 50,
+      "url": "https://rss.arxiv.org/rss/cs.AI",
+      "type": "rss",
+      "note": "arXiv CS.AI",
+      "verified_at": "2026-11-29"
+    }
+  ]
+}
