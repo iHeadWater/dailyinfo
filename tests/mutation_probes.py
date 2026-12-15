@@ -2304,8 +2304,8 @@ PROBES: tuple[Probe, ...] = (
     Probe(
         label="an unchanged rerun publishes a repaired earlier briefing date",
         path="scripts/conference_stats.py",
-        old='            {row["snapshot_date"] for row in store.list_archive_snapshots()}',
-        new="            {date_value}",
+        old="                if _briefing_needs_repair(store, target_date, rows):",
+        new="                if False:",
         test=(
             "tests/test_conference_stats.py"
             "::test_unchanged_rerun_repairs_a_non_latest_missing_briefing"
@@ -2398,6 +2398,42 @@ PROBES: tuple[Probe, ...] = (
         test=(
             "tests/test_conference_stats.py"
             "::test_unchanged_rerun_self_heals_group_readable_mirror"
+        ),
+    ),
+    Probe(
+        label="report-only changes wait for an explicit force rebuild",
+        path="scripts/conference_stats.py",
+        old="    if _load_briefing_state().get(snapshot_date) != fingerprint:",
+        new="    if True:",
+        test=(
+            "tests/test_conference_stats.py"
+            "::test_report_config_change_without_force_does_not_republish"
+        ),
+    ),
+    Probe(
+        label="unchanged reruns repair exports for every snapshot date",
+        path="scripts/conference_stats.py",
+        old="            if _export_is_current(export_dir, row):",
+        new="            if True:",
+        test=(
+            "tests/test_conference_stats.py"
+            "::test_unchanged_rerun_repairs_a_non_latest_missing_export"
+        ),
+    ),
+    Probe(
+        label="export freshness notices a lost group-read policy",
+        path="scripts/conference_stats.py",
+        old=(
+            "                if (\n"
+            "                    not stat.S_IMODE(info.st_mode) & stat.S_IRGRP\n"
+            "                    or info.st_gid != directory_gid\n"
+            "                ):\n"
+            "                    return False\n"
+        ),
+        new="                if False:\n                    return False\n",
+        test=(
+            "tests/test_conference_stats.py"
+            "::test_unchanged_rerun_self_heals_group_readable_exports"
         ),
     ),
 )

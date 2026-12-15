@@ -15,6 +15,7 @@ from datetime import datetime, timezone
 from decimal import Decimal, ROUND_HALF_UP, localcontext
 from fractions import Fraction
 import fcntl
+import hashlib
 import io
 import json
 import logging
@@ -1405,6 +1406,7 @@ def publish_conference_briefing(
         snapshot_rows = conference_store.list_archive_snapshots(date=snapshot_date)
         if not snapshot_rows:
             raise ConferenceStatsError(f"no archive snapshots for {snapshot_date}")
+        fingerprint = _snapshot_fingerprint(snapshot_rows)
         entries: list[tuple[dict, dict | None, dict]] = []
         for row in sorted(snapshot_rows, key=lambda item: item["source"]):
             source = row["source"]
@@ -1493,6 +1495,9 @@ def publish_conference_briefing(
                         f"could not void web delivery state: {exc}"
                     ) from None
         result = publication_store.save(bundle)
+        state = _load_briefing_state()
+        state[snapshot_date] = fingerprint
+        _save_briefing_state(state)
     return result.bundle
 
 
@@ -1509,6 +1514,18 @@ def _export_complete(export_dir: Path) -> bool:
 def _export_is_current(export_dir: Path, snapshot: dict) -> bool:
     if not _export_complete(export_dir):
         return False
+    if os.environ.get("DAILYINFO_PUBLICATION_GROUP_READ") == "1":
+        try:
+            directory_gid = export_dir.stat().st_gid
+            for name in (*_CSV_COLUMNS, "manifest.json", "summary.md"):
+                info = (export_dir / name).stat()
+                if (
+                    not stat.S_IMODE(info.st_mode) & stat.S_IRGRP
+                    or info.st_gid != directory_gid
+                ):
+                    return False
+        except OSError:
+            return False
     try:
         manifest = json.loads(
             (export_dir / "manifest.json").read_text(encoding="utf-8")
@@ -1554,6 +1571,80 @@ def _briefing_has_source_item(snapshot_date: str, source: str) -> bool:
     except Exception:
         return False
     return any(item.id == f"{source}-stats-{snapshot_date}" for item in bundle.items)
+
+
+def _snapshot_fingerprint(rows: list[dict]) -> str:
+    payload = [
+        [
+            row.get("snapshot_id"),
+            row.get("feed_sha256"),
+            row.get("alias_table_sha256"),
+            row.get("fetched_at_ms"),
+            row.get("created_ms"),
+            row.get("denominator_papers"),
+            row.get("record_count"),
+            row.get("duplicate_records"),
+            row.get("field_source"),
+            row.get("provider"),
+        ]
+        for row in sorted(
+            rows,
+            key=lambda item: (
+                str(item.get("snapshot_date", "")),
+                str(item.get("source", "")),
+                str(item.get("snapshot_id", "")),
+            ),
+        )
+    ]
+    return hashlib.sha256(
+        json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
+
+
+def _briefing_state_path() -> Path:
+    from paths import CONFERENCE_STATS_DIR
+
+    return CONFERENCE_STATS_DIR / "briefing_state.json"
+
+
+def _load_briefing_state() -> dict[str, str]:
+    try:
+        payload = json.loads(_briefing_state_path().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(payload, dict):
+        return {}
+    dates = payload.get("dates")
+    if not isinstance(dates, dict):
+        return {}
+    return {str(key): value for key, value in dates.items() if isinstance(value, str)}
+
+
+def _save_briefing_state(dates: dict[str, str]) -> None:
+    _atomic_write_text(
+        _briefing_state_path(),
+        json.dumps(
+            {"version": 1, "dates": dates},
+            ensure_ascii=False,
+            sort_keys=True,
+            indent=2,
+        )
+        + "\n",
+    )
+
+
+def _briefing_needs_repair(store, snapshot_date: str, rows: list[dict]) -> bool:
+    from publication import PublicationStore
+
+    fingerprint = _snapshot_fingerprint(rows)
+    if _load_briefing_state().get(snapshot_date) != fingerprint:
+        return True
+    try:
+        bundle = PublicationStore().load_bundle(f"conference-{snapshot_date}")
+    except (FileNotFoundError, OSError, ValueError):
+        return True
+    expected_ids = {f"{row['source']}-stats-{snapshot_date}" for row in rows}
+    return not expected_ids <= {item.id for item in bundle.items}
 
 
 def _mirror_is_current(mirror_path: Path, store) -> bool:
@@ -1794,9 +1885,44 @@ def run_conference_stats(
         # An unchanged feed still repairs stale or missing exports/briefings:
         # a same-date rebuild may have replaced the snapshot and then failed
         # before its outputs were written, leaving an older generation behind.
-        publish_dates.update(
-            {row["snapshot_date"] for row in store.list_archive_snapshots()}
-        )
+        all_snapshots = store.list_archive_snapshots()
+        for row in all_snapshots:
+            source_name = str(row["source"])
+            row_date = str(row["snapshot_date"])
+            export_dir = CONFERENCE_STATS_DIR / source_name / row_date
+            if _export_is_current(export_dir, row):
+                continue
+            try:
+                loaded = store.load_archive_snapshot(row["snapshot_id"])
+                if loaded is None:
+                    raise ConferenceStatsError("archive snapshot disappeared")
+                previous = None
+                for candidate in store.list_archive_snapshots(source=source_name):
+                    if candidate["snapshot_date"] < row_date:
+                        previous = store.load_archive_snapshot(candidate["snapshot_id"])
+                        break
+                source_cfg = all_source_cfgs.get(source_name, {})
+                report_config = normalize_report_config(
+                    ((source_cfg.get("stats") or {}).get("report"))
+                )
+                export_snapshot(
+                    loaded,
+                    export_dir,
+                    report_config=report_config,
+                    previous=previous,
+                    alias_table=alias_table,
+                )
+            except Exception as exc:
+                failures.append(f"export {source_name} {row_date}: {exc}")
+        rows_by_date: dict[str, list[dict]] = {}
+        for row in all_snapshots:
+            rows_by_date.setdefault(row["snapshot_date"], []).append(row)
+        for target_date, rows in sorted(rows_by_date.items()):
+            try:
+                if _briefing_needs_repair(store, target_date, rows):
+                    publish_dates.add(target_date)
+            except Exception as exc:
+                failures.append(f"briefing check {target_date}: {exc}")
     finally:
         store.close()
 

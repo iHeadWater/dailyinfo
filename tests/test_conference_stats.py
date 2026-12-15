@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 import json
 import os
 import re
+import shutil
 import sqlite3
 import stat
 
@@ -979,11 +980,10 @@ def test_unchanged_rerun_repairs_outputs_after_a_partial_failure(tmp_path, monke
     monkeypatch.setattr(stats_module, "load_program", lambda cfg: _program())
     now = datetime(2026, 12, 15, 1, 0, tzinfo=timezone.utc)
     real_export = stats_module.export_snapshot
-    calls = {"count": 0}
+    state = {"fail": True}
 
     def flaky_export(*args, **kwargs):
-        calls["count"] += 1
-        if calls["count"] == 1:
+        if state["fail"]:
             raise ConferenceStatsError("export failed")
         return real_export(*args, **kwargs)
 
@@ -998,7 +998,7 @@ def test_unchanged_rerun_repairs_outputs_after_a_partial_failure(tmp_path, monke
     export_dir = CONFERENCE_STATS_DIR / "openreview_neurips_2026" / "2026-12-15"
     assert not (export_dir / "manifest.json").exists()
 
-    monkeypatch.setattr(stats_module, "export_snapshot", real_export)
+    state["fail"] = False
     result = stats_module.run_conference_stats(
         snapshot_date="2026-12-15",
         source_cfgs=[_source_cfg()],
@@ -1259,3 +1259,104 @@ def test_unchanged_rerun_self_heals_group_readable_mirror(tmp_path, monkeypatch)
         )
     finally:
         connection.close()
+
+
+def test_report_config_change_without_force_does_not_republish(tmp_path, monkeypatch):
+    table = _alias_table(tmp_path)
+    monkeypatch.setattr(stats_module, "load_program", lambda cfg: _program())
+    now = datetime(2026, 12, 15, 1, 0, tzinfo=timezone.utc)
+    source_v1 = _source_cfg()
+    source_v1["stats"]["report"] = {
+        "institutions": ["Tsinghua University"],
+        "top_institutions": 2,
+    }
+    stats_module.run_conference_stats(
+        snapshot_date="2026-12-15",
+        source_cfgs=[source_v1],
+        alias_table=table,
+        now=now,
+    )
+    first_body = PublicationStore().load_bundle("conference-2026-12-15").briefing.body
+
+    source_v2 = _source_cfg()
+    source_v2["stats"]["report"] = {
+        "institutions": [],
+        "top_institutions": 5,
+    }
+    result = stats_module.run_conference_stats(
+        snapshot_date="2026-12-15",
+        source_cfgs=[source_v2],
+        alias_table=table,
+        now=now,
+    )
+
+    assert result[0]["status"] == "skipped"
+    assert (
+        PublicationStore().load_bundle("conference-2026-12-15").briefing.body
+        == first_body
+    )
+
+
+def test_unchanged_rerun_repairs_a_non_latest_missing_export(tmp_path, monkeypatch):
+    from paths import CONFERENCE_STATS_DIR
+
+    table = _alias_table(tmp_path)
+    monkeypatch.setattr(stats_module, "load_program", lambda cfg: _program())
+    now = datetime(2026, 12, 15, 1, 0, tzinfo=timezone.utc)
+    for snapshot_date in ("2026-12-14", "2026-12-15"):
+        _save_built(tmp_path, _build(tmp_path, snapshot_date=snapshot_date))
+
+    stats_module.run_conference_stats(
+        snapshot_date="2026-12-15",
+        source_cfgs=[_source_cfg()],
+        alias_table=table,
+        now=now,
+    )
+    older_export = CONFERENCE_STATS_DIR / "openreview_neurips_2026" / "2026-12-14"
+    assert (older_export / "manifest.json").is_file()
+
+    shutil.rmtree(older_export)
+    result = stats_module.run_conference_stats(
+        snapshot_date="2026-12-15",
+        source_cfgs=[_source_cfg()],
+        alias_table=table,
+        now=now,
+    )
+
+    assert result[0]["status"] == "skipped"
+    manifest = json.loads((older_export / "manifest.json").read_text(encoding="utf-8"))
+    assert manifest["snapshot"]["snapshot_date"] == "2026-12-14"
+    assert (older_export / "papers.csv").is_file()
+
+
+def test_unchanged_rerun_self_heals_group_readable_exports(tmp_path, monkeypatch):
+    from paths import CONFERENCE_STATS_DIR
+
+    table = _alias_table(tmp_path)
+    monkeypatch.setattr(stats_module, "load_program", lambda cfg: _program())
+    now = datetime(2026, 12, 15, 1, 0, tzinfo=timezone.utc)
+    monkeypatch.delenv("DAILYINFO_PUBLICATION_GROUP_READ", raising=False)
+    stats_module.run_conference_stats(
+        snapshot_date="2026-12-15",
+        source_cfgs=[_source_cfg()],
+        alias_table=table,
+        now=now,
+    )
+    export_dir = CONFERENCE_STATS_DIR / "openreview_neurips_2026" / "2026-12-15"
+    assert stat.S_IMODE((export_dir / "manifest.json").stat().st_mode) == 0o600
+
+    monkeypatch.setenv("DAILYINFO_PUBLICATION_GROUP_READ", "1")
+    result = stats_module.run_conference_stats(
+        snapshot_date="2026-12-15",
+        source_cfgs=[_source_cfg()],
+        alias_table=table,
+        now=now,
+    )
+
+    assert result[0]["status"] == "skipped"
+    for path in (
+        export_dir / "manifest.json",
+        export_dir / "summary.md",
+        export_dir / "papers.csv",
+    ):
+        assert stat.S_IMODE(path.stat().st_mode) == 0o640
