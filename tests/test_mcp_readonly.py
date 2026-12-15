@@ -4,6 +4,7 @@ from copy import deepcopy
 from datetime import datetime, timezone
 import json
 from pathlib import Path
+import sqlite3
 
 import pytest
 
@@ -387,3 +388,360 @@ def test_a_missing_funding_ledger_is_not_an_empty_list(tmp_path):
 
     with pytest.raises(QueryError, match="CONTENT_UNAVAILABLE"):
         queries.list_funding_notices(as_of="2026-08-27")
+
+
+# ---------------------------------------------------------------------------
+# Conference statistics mirror queries
+# ---------------------------------------------------------------------------
+_CONF_MAIN = "https://openreview.net/group?id=NeurIPS.cc/2026/Conference"
+
+
+def _conf_author(institution=None):
+    author = {"fullname": "Some Author"}
+    if institution is not None:
+        author["institution"] = institution
+    return author
+
+
+def _conf_record(forum_id, title, *, topic="Vision->Generative", authors=None):
+    return {
+        "name": title,
+        "decision": "Accept (poster)",
+        "eventtype": "Poster",
+        "sourceurl": _CONF_MAIN,
+        "topic": topic,
+        "paper_url": f"https://openreview.net/forum?id={forum_id}",
+        "authors": authors or [_conf_author("Tsinghua University")],
+    }
+
+
+def _conference_queries(tmp_path):
+    from conference_institutions import load_alias_table
+    from conference_program import normalize_program
+    from conference_stats import build_snapshot, export_readonly_mirror
+    from conference_store import ConferenceStore
+
+    alias_payload = {
+        "version": "test-1",
+        "institutions": [
+            {
+                "canonical": "Tsinghua University",
+                "aliases": ["THU"],
+                "country": "CN",
+                "sector": "academia",
+            },
+            {
+                "canonical": "Google",
+                "aliases": ["Google Research"],
+                "country": "US",
+                "sector": "industry",
+            },
+            {
+                "canonical": "Inria",
+                "aliases": [],
+                "country": "FR",
+                "sector": "academia",
+            },
+            {
+                "canonical": "Ecole Normale Superieure",
+                "aliases": [],
+                "country": "FR",
+                "sector": "academia",
+            },
+        ],
+    }
+    alias_path = tmp_path / "aliases.json"
+    alias_path.write_text(json.dumps(alias_payload), encoding="utf-8")
+    table = load_alias_table(alias_path)
+    store = ConferenceStore(tmp_path / "conference-source.sqlite3")
+    specs = [
+        (
+            "openreview_neurips_2026",
+            "2026-12-15",
+            10_000,
+            [
+                _conf_record(
+                    "p1",
+                    "Paper One",
+                    authors=[_conf_author("Tsinghua University"), _conf_author()],
+                ),
+                _conf_record(
+                    "p2",
+                    "Paper Two",
+                    authors=[_conf_author("THU"), _conf_author("Some Unknown Lab")],
+                ),
+                _conf_record(
+                    "p3",
+                    "Paper Three",
+                    topic=None,
+                    authors=[
+                        _conf_author("Google Research"),
+                        _conf_author("Inria, Ecole Normale Superieure"),
+                    ],
+                ),
+            ],
+        ),
+        (
+            "openreview_icml_2026",
+            "2026-12-14",
+            20_000,
+            [_conf_record("old-1", "Old Paper")],
+        ),
+    ]
+    for source, date_value, created_ms, records in specs:
+        stats_cfg = {
+            "enabled": True,
+            "provider": "virtual_program_json",
+            "program_url": "https://neurips.cc/static/virtual/data/feed.json",
+            "main_tracks": [_CONF_MAIN],
+            "accepted_prefix": "Accept",
+            "field_source": "topic",
+        }
+        program = normalize_program({"results": records}, stats_cfg)
+        program["feed_sha256"] = source.encode().hex()[:64].ljust(64, "0")
+        source_cfg = {
+            "name": source,
+            "display_name": source,
+            "stats": stats_cfg,
+        }
+        built = build_snapshot(
+            program,
+            source_cfg,
+            table,
+            snapshot_date=date_value,
+            now_ms=created_ms,
+        )
+        store.save_archive_snapshot(
+            built["snapshot"],
+            papers=built["papers"],
+            paper_institutions=built["paper_institutions"],
+            institutions=built["institutions"],
+            institution_fields=built["institution_fields"],
+            fields=built["fields"],
+            aliases=built["aliases"],
+        )
+    store.close()
+    stats_dir = tmp_path / "root" / "conference" / "stats"
+    export_readonly_mirror(
+        tmp_path / "conference-source.sqlite3",
+        stats_dir / "conference_stats.sqlite3",
+    )
+    return ReadOnlyQueries(
+        tmp_path / "root", visibility="generated", conference_stats_dir=stats_dir
+    )
+
+
+def _assert_no_author_or_local_path(value, tmp_path):
+    raw = json.dumps(value, ensure_ascii=False)
+    assert "Some Author" not in raw
+    assert str(tmp_path) not in raw
+
+
+def test_conference_queries_default_to_the_latest_single_snapshot(tmp_path):
+    queries = _conference_queries(tmp_path)
+
+    overview = queries.conference_overview()
+    assert overview["source"] == "openreview_neurips_2026"
+    assert overview["snapshot_date"] == "2026-12-15"
+    assert overview["track"] == "main"
+    assert overview["denominator_papers"] == 3
+    assert overview["canonical_institution_count"] == 4
+    assert overview["topic_missing_papers"] == 1
+    assert overview["delta"]["first_snapshot"] is True
+    _assert_no_author_or_local_path(overview, tmp_path)
+
+    icml = queries.conference_overview(source="openreview_icml_2026")
+    assert icml["source"] == "openreview_icml_2026"
+    assert icml["denominator_papers"] == 1
+    by_date = queries.conference_overview(snapshot_date="2026-12-14")
+    assert by_date["source"] == "openreview_icml_2026"
+
+    with pytest.raises(QueryError, match="NOT_FOUND"):
+        queries.conference_overview(source="missing")
+    with pytest.raises(QueryError, match="INVALID_ARGUMENT"):
+        queries.conference_overview(snapshot_date="not-a-date")
+
+
+def test_conference_queries_institutions_fields_and_paper_search(tmp_path):
+    queries = _conference_queries(tmp_path)
+
+    institutions = queries.list_conference_institutions()
+    assert [row["institution"] for row in institutions["institutions"][:2]] == [
+        "Tsinghua University",
+        "Google",
+    ]
+    assert institutions["total"] == 4
+    assert all(not row["unmapped"] for row in institutions["institutions"])
+    unmapped = queries.list_conference_institutions(unmapped=True)
+    assert [row["institution"] for row in unmapped["institutions"]] == [
+        "Some Unknown Lab"
+    ]
+    assert unmapped["institutions"][0]["unmapped"] is True
+    filtered = queries.list_conference_institutions(field="Vision->Generative")
+    assert {row["institution"] for row in filtered["institutions"]} == {
+        "Tsinghua University"
+    }
+    with pytest.raises(QueryError, match="INVALID_ARGUMENT"):
+        queries.list_conference_institutions(unmapped="yes")
+
+    detail = queries.get_conference_institution("Tsinghua University")
+    assert detail["institution"]["papers"] == 2
+    assert detail["fields"] == [{"field": "Vision->Generative", "papers": 2}]
+    assert [paper["title"] for paper in detail["papers"]] == [
+        "Paper One",
+        "Paper Two",
+    ]
+    with pytest.raises(QueryError, match="NOT_FOUND"):
+        queries.get_conference_institution("Some Unknown Lab")
+    limited = queries.get_conference_institution("Tsinghua University", limit=1)
+    assert len(limited["papers"]) == 1
+
+    fields = queries.list_conference_fields(query="Vision")
+    assert [row["field"] for row in fields["fields"]] == ["Vision->Generative"]
+    field_detail = queries.get_conference_field("Vision->Generative")
+    assert field_detail["field"]["papers"] == 2
+    assert [row["institution"] for row in field_detail["institutions"]] == [
+        "Tsinghua University"
+    ]
+    assert len(field_detail["papers"]) == 2
+    with pytest.raises(QueryError, match="NOT_FOUND"):
+        queries.get_conference_field("Missing Field")
+
+    by_field = queries.search_conference_papers(field="Vision->Generative")
+    assert by_field["total"] == 2
+    by_institution = queries.search_conference_papers(institution="Inria")
+    assert [paper["paper_id"] for paper in by_institution["papers"]] == ["p3"]
+    assert {
+        entry["institution"] for entry in by_institution["papers"][0]["institutions"]
+    } == {"Google", "Inria", "Ecole Normale Superieure"}
+    raw = queries.search_conference_papers(institution="Some Unknown Lab")
+    assert [paper["paper_id"] for paper in raw["papers"]] == ["p2"]
+    assert raw["papers"][0]["institutions"][0]["unmapped"] is True
+    oral = queries.search_conference_papers(presentation="oral")
+    assert oral["total"] == 0
+    title = queries.search_conference_papers(query="two")
+    assert [paper["paper_id"] for paper in title["papers"]] == ["p2"]
+
+    first = queries.search_conference_papers(limit=1)
+    assert first["total"] == 3 and len(first["papers"]) == 1
+    assert first["next_cursor"]
+    second = queries.search_conference_papers(limit=1, cursor=first["next_cursor"])
+    assert len(second["papers"]) == 1
+    assert {first["papers"][0]["paper_id"], second["papers"][0]["paper_id"]} == {
+        "p1",
+        "p2",
+    }
+    _assert_no_author_or_local_path(
+        [institutions, unmapped, filtered, detail, fields, field_detail, by_field],
+        tmp_path,
+    )
+
+
+def test_conference_queries_require_generated_mode_and_a_regular_mirror(tmp_path):
+    stats_dir = tmp_path / "root" / "conference" / "stats"
+    stats_dir.mkdir(parents=True)
+    real = stats_dir / "conference_stats.sqlite3"
+    real.write_bytes(b"")
+    delivered = ReadOnlyQueries(
+        tmp_path / "root", visibility="delivered", conference_stats_dir=stats_dir
+    )
+    with pytest.raises(QueryError, match="NOT_FOUND"):
+        delivered.conference_overview()
+
+    missing = ReadOnlyQueries(
+        tmp_path / "root",
+        visibility="generated",
+        conference_stats_dir=tmp_path / "absent",
+    )
+    with pytest.raises(QueryError, match="CONTENT_UNAVAILABLE"):
+        missing.conference_overview()
+
+    linked_dir = tmp_path / "linked"
+    linked_dir.mkdir()
+    (linked_dir / "conference_stats.sqlite3").symlink_to(real)
+    linked = ReadOnlyQueries(
+        tmp_path / "root",
+        visibility="generated",
+        conference_stats_dir=linked_dir,
+    )
+    with pytest.raises(QueryError, match="CONTENT_UNAVAILABLE"):
+        linked.conference_overview()
+
+
+def test_mirror_replacement_changes_the_consistency_signature(tmp_path):
+    import os
+
+    queries = _conference_queries(tmp_path)
+    mirror = tmp_path / "root" / "conference" / "stats" / "conference_stats.sqlite3"
+    before = queries._signature()
+    stat_result = mirror.stat()
+    os.utime(
+        mirror,
+        ns=(stat_result.st_atime_ns, stat_result.st_mtime_ns + 1_000_000),
+    )
+
+    assert queries._signature() != before
+
+
+def test_conference_queries_reject_a_symlinked_stats_directory(tmp_path):
+    real_dir = tmp_path / "real-stats"
+    real_dir.mkdir()
+    (real_dir / "conference_stats.sqlite3").write_bytes(b"")
+    linked_dir = tmp_path / "stats-link"
+    linked_dir.symlink_to(real_dir)
+    queries = ReadOnlyQueries(
+        tmp_path / "root",
+        visibility="generated",
+        conference_stats_dir=linked_dir,
+    )
+
+    with pytest.raises(QueryError, match="CONTENT_UNAVAILABLE"):
+        queries.conference_overview()
+
+
+def test_conference_overview_bounds_the_field_payload(tmp_path):
+    queries = _conference_queries(tmp_path)
+    mirror = tmp_path / "root" / "conference" / "stats" / "conference_stats.sqlite3"
+    connection = sqlite3.connect(str(mirror))
+    try:
+        snapshot_id = connection.execute(
+            "SELECT snapshot_id FROM archive_snapshots WHERE snapshot_date = ?",
+            ("2026-12-15",),
+        ).fetchone()[0]
+        connection.executemany(
+            "INSERT INTO archive_fields (snapshot_id, field, field_group, papers) "
+            "VALUES (?, ?, 'Extra group', 1)",
+            [(snapshot_id, f"Extra field {number:03d}") for number in range(250)],
+        )
+        connection.commit()
+    finally:
+        connection.close()
+
+    overview = queries.conference_overview()
+
+    assert overview["field_count"] >= 250
+    assert len(overview["fields"]) == 200
+
+
+def test_conference_field_query_is_unicode_case_insensitive(tmp_path):
+    queries = _conference_queries(tmp_path)
+    mirror = tmp_path / "root" / "conference" / "stats" / "conference_stats.sqlite3"
+    connection = sqlite3.connect(str(mirror))
+    try:
+        snapshot_id = connection.execute(
+            "SELECT snapshot_id FROM archive_snapshots WHERE snapshot_date = ?",
+            ("2026-12-15",),
+        ).fetchone()[0]
+        connection.execute(
+            "INSERT INTO archive_fields (snapshot_id, field, field_group, papers) "
+            "VALUES (?, 'École Normale', 'Éducation', 1)",
+            (snapshot_id,),
+        )
+        connection.commit()
+    finally:
+        connection.close()
+
+    result = queries.list_conference_fields(query="école")
+
+    assert result["total"] == 1
+    assert result["fields"][0]["field"] == "École Normale"

@@ -104,6 +104,25 @@ Each pipeline is independent — a failure in one does not affect the others. Co
 
 Pipeline 6 is deliberately different: it ingests **submission metadata and public replies** into `$DAILYINFO_DATA_ROOT/conference/conference.sqlite3`, writes a **deterministic markdown listing** plus an **optional AI Chinese briefing** for review-bearing events to `briefings/conference/`, and pushes a **compact one-line-per-paper digest** (not the detailed file) to the conference channel. The conference channel falls back to `DISCORD_CHANNEL_AI_NEWS`; when nothing is pending it sends one no-update notice. It does not use `DataSource`/`Item`/the canonical `PublicationStore`; `conference_sync.py` paginates OpenReview and commits each page with its cursor in one transaction, advancing the source watermark only after a complete scan.
 
+Conference statistics (`dailyinfo conference-stats`, issue #106) is a separate
+stage in the same pipeline: a `virtual_program_json` provider fetches a venue's
+program JSON **directly** (not through FreshRSS/RSSHub; the same direct-input
+family as `openreview_provider.py`), dedupes accepted main-track papers by
+OpenReview forum id (falling back to the feed uid when an event row omits `paper_url`), resolves affiliations against `config/institution_aliases.json`,
+and writes append-only `archive_*` tables (schema v4) to the same
+`conference.sqlite3`. Unmapped affiliations are stored with `unmapped=1` and shown
+separately, never in canonical rankings. `conference` is now a canonical
+publication category: the snapshot-day briefing is `conference-{snapshot_date}`
+(not Discord), and the MCP reads the archive-only mirror at
+`conference/stats/conference_stats.sqlite3` through six `generated`-mode tools.
+Existing submission/review tables are untouched by a stats failure. Event rows
+for one paper are merged by forum id and (when `paper_url` is missing) feed
+`uid`; a missing `topic` or conflicting event topics resolve to the row whose
+`eventtype` matches the winning presentation, while non-empty conflicting
+titles/authors fail the snapshot. `archive_aliases.curated=1` means a direct
+curated-table hit; mappings derived by the documented subunit/composite rules
+keep `curated=0`.
+
 Reviews use `details=replies` on the same submission page (no per-forum requests). Only replies whose `readers` contain `everyone` are stored, in the `reviews` table plus a derived `paper_review_summary`. The first review run stores a one-time sample of the latest `reviews.sample_limit` submissions (default 50) and then sets `reviews_watch_from_ms`; subsequent incremental and weekly rescan passes use that cutoff, so historical reviews before it are never backfilled. `reviews.max_pages_per_run` pauses a run with a resumable cursor, and `reviews.request_interval_seconds` spaces page requests.
 
 Each source must declare `reviews.rating_options`: ICLR 2027 is `1..4` (observed), ICML 2027 is `1..6` and NeurIPS 2026 is `1..10` (provisional, from the published review forms; verify against the live invitation when the venue opens). Without a scale, raw ratings are still stored but `paper_review_summary.rating_count` stays 0 and the derived signals are disabled. The review extractor also accepts `recommendation` and `overall_recommendation` when a venue names its score field that way.

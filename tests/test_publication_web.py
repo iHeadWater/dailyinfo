@@ -171,7 +171,8 @@ def _commit_count(repo):
 
 
 @pytest.mark.parametrize(
-    "category", ["papers", "ai_news", "code", "resource", "arxiv", "funding"]
+    "category",
+    ["papers", "ai_news", "code", "resource", "arxiv", "funding", "conference"],
 )
 def test_web_representation_is_deterministic_and_maps_all_categories(category):
     bundle = _bundle(category, source_published_at=None)
@@ -193,6 +194,7 @@ def test_web_publish_defaults_cover_every_canonical_category():
 
     assert publish_to_web._parse_categories(None) == list(CANONICAL_CATEGORIES)
     assert "funding" in CANONICAL_CATEGORIES
+    assert "conference" in CANONICAL_CATEGORIES
 
 
 def test_web_publish_allows_markdown_hard_line_breaks(tmp_path):

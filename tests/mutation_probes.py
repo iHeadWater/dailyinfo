@@ -13,9 +13,11 @@ Run with a clean working tree: it edits files and restores them.
 
 from __future__ import annotations
 
+import os
 import re
 import subprocess
 import sys
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -1616,16 +1618,58 @@ PROBES: tuple[Probe, ...] = (
         label="funding is a canonical category",
         path="scripts/publication/models.py",
         old=(
-            'CANONICAL_CATEGORIES = ("papers", "ai_news", "code", '
-            '"resource", "arxiv", "funding")'
+            "CANONICAL_CATEGORIES = (\n"
+            '    "papers",\n'
+            '    "ai_news",\n'
+            '    "code",\n'
+            '    "resource",\n'
+            '    "arxiv",\n'
+            '    "funding",\n'
+            '    "conference",\n'
+            ")"
         ),
         new=(
-            'CANONICAL_CATEGORIES = ("papers", "ai_news", "code", '
-            '"resource", "arxiv")'
+            "CANONICAL_CATEGORIES = (\n"
+            '    "papers",\n'
+            '    "ai_news",\n'
+            '    "code",\n'
+            '    "resource",\n'
+            '    "arxiv",\n'
+            '    "conference",\n'
+            ")"
         ),
         test=(
             "tests/test_publication.py"
             "::test_funding_briefing_finalizes_as_a_canonical_category"
+        ),
+    ),
+    Probe(
+        label="conference is a canonical category",
+        path="scripts/publication/models.py",
+        old=(
+            "CANONICAL_CATEGORIES = (\n"
+            '    "papers",\n'
+            '    "ai_news",\n'
+            '    "code",\n'
+            '    "resource",\n'
+            '    "arxiv",\n'
+            '    "funding",\n'
+            '    "conference",\n'
+            ")"
+        ),
+        new=(
+            "CANONICAL_CATEGORIES = (\n"
+            '    "papers",\n'
+            '    "ai_news",\n'
+            '    "code",\n'
+            '    "resource",\n'
+            '    "arxiv",\n'
+            '    "funding",\n'
+            ")"
+        ),
+        test=(
+            "tests/test_publication.py"
+            "::test_conference_briefing_finalizes_as_a_canonical_category"
         ),
     ),
     Probe(
@@ -2083,6 +2127,357 @@ PROBES: tuple[Probe, ...] = (
             "::test_a_stale_undated_notice_is_hidden_unless_expired_are_requested"
         ),
     ),
+    Probe(
+        label="duplicate oral/poster events collapse into one paper",
+        path="scripts/conference_program.py",
+        old="        grouped.setdefault(find(index), []).append(entry)",
+        new="        grouped.setdefault(index, []).append(entry)",
+        test=(
+            "tests/test_conference_program.py"
+            "::test_normalize_program_filters_track_and_decision_then_dedupes_oral_poster"
+        ),
+    ),
+    Probe(
+        label="missing paper_url rows still merge by their uid",
+        path="scripts/conference_program.py",
+        old='        if entry["uid"]:',
+        new="        if False:",
+        test=(
+            "tests/test_conference_program.py"
+            "::test_missing_paper_url_merges_by_uid_with_its_poster_row"
+        ),
+    ),
+    Probe(
+        label="conflicting duplicate topics prefer the row matching the presentation",
+        path="scripts/conference_program.py",
+        old="                0 if candidate[0] == chosen_presentation else 1,",
+        new="                0 if candidate[0] != chosen_presentation else 1,",
+        test=(
+            "tests/test_conference_program.py"
+            "::test_conflicting_duplicate_topics_resolve_to_the_oral_event_row"
+        ),
+    ),
+    Probe(
+        label="an author's share splits across all of their institutions",
+        path="scripts/conference_institutions.py",
+        old="            share = Fraction(1, author_count * len(names))",
+        new="            share = Fraction(1, author_count)",
+        test=(
+            "tests/test_conference_institutions.py"
+            "::test_paper_shares_split_by_author_and_institution_and_track_unknown"
+        ),
+    ),
+    Probe(
+        label="conference MCP lists exclude unmapped raw institutions by default",
+        path="scripts/mcp_queries.py",
+        old="                params = [snapshot_id, 1 if unmapped else 0]",
+        new="                params = [snapshot_id, 0 if unmapped else 1]",
+        test=(
+            "tests/test_mcp_readonly.py"
+            "::test_conference_queries_institutions_fields_and_paper_search"
+        ),
+    ),
+    Probe(
+        label="the default MCP snapshot is the newest date, not the newest fetch",
+        path="scripts/mcp_queries.py",
+        old='            + " ORDER BY snapshot_date DESC, fetched_at_ms DESC, source ASC, "',
+        new='            + " ORDER BY  fetched_at_ms DESC, snapshot_date DESC, source ASC, "',
+        test=(
+            "tests/test_mcp_readonly.py"
+            "::test_conference_queries_default_to_the_latest_single_snapshot"
+        ),
+    ),
+    Probe(
+        label="changed conference content voids the web delivery record",
+        path="scripts/conference_stats.py",
+        old='                    DeliveryStateStore().void(briefing_id, "web")',
+        new="                    pass",
+        test=(
+            "tests/test_conference_stats.py"
+            "::test_publish_conference_briefing_builds_bundle_and_voids_only_web"
+        ),
+    ),
+    Probe(
+        label="accepted conference records without a forum id are rejected",
+        path="scripts/conference_program.py",
+        old=(
+            "        if not forum_id and not uid:\n"
+            '            raise ProgramFeedError("accepted record is missing forum id")\n'
+        ),
+        new=(
+            "        if not forum_id and not uid:\n"
+            '            raise ProgramFeedError("accepted record has no identity")\n'
+        ),
+        test=(
+            "tests/test_conference_program.py"
+            "::test_normalize_program_rejects_accepted_record_without_forum_identity"
+        ),
+    ),
+    Probe(
+        label="an unchanged rerun rewrites stale conference outputs",
+        path="scripts/conference_stats.py",
+        old="        manifest_snapshot.get(key) == snapshot.get(key)",
+        new="        True",
+        test=(
+            "tests/test_conference_stats.py"
+            "::test_unchanged_rerun_rewrites_exports_and_briefing_for_a_new_store_generation"
+        ),
+    ),
+    Probe(
+        label="a partial conference run publishes with every source config",
+        path="scripts/conference_stats.py",
+        old="                source_cfgs=all_source_cfgs,",
+        new="                source_cfgs={item['name']: item for item, _ in plan},",
+        test=(
+            "tests/test_conference_stats.py"
+            "::test_partial_source_force_keeps_other_sources_watchlist_config"
+        ),
+    ),
+    Probe(
+        label="direct curated alias hits are marked curated",
+        path="scripts/conference_institutions.py",
+        old="            return [ResolvedInstitution(canonical, False, True)]",
+        new="            return [ResolvedInstitution(canonical, False, False)]",
+        test=(
+            "tests/test_conference_institutions.py"
+            "::test_resolve_exact_case_whitespace_entity_and_alias"
+        ),
+    ),
+    Probe(
+        label="untrusted conference text is HTML-escaped in Markdown",
+        path="scripts/conference_stats.py",
+        old='    text = text.replace("&", "&amp;").replace("<", "&lt;")',
+        new='    text = text.replace("&", "&amp;")',
+        test=(
+            "tests/test_conference_stats.py"
+            "::test_untrusted_feed_text_is_not_live_html_or_markdown"
+        ),
+    ),
+    Probe(
+        label="CSV formula cells are neutralized",
+        path="scripts/conference_stats.py",
+        old='            return "\'" + value',
+        new="            return value",
+        test=(
+            "tests/test_conference_stats.py"
+            "::test_csv_cells_starting_with_formula_syntax_are_neutralized"
+        ),
+    ),
+    Probe(
+        label="a uid-only paper uses the uid as its identifier",
+        path="scripts/conference_program.py",
+        old="            paper_id = uids[0]",
+        new="            paper_id = forum_ids[0]",
+        test=(
+            "tests/test_conference_program.py"
+            "::test_uid_only_accepted_record_uses_the_uid_as_its_identifier"
+        ),
+    ),
+    Probe(
+        label="a uid collision across forum ids does not merge distinct papers",
+        path="scripts/conference_program.py",
+        old="        if len(distinct_forums) > 1:",
+        new="        if False:",
+        test=(
+            "tests/test_conference_program.py"
+            "::test_same_uid_with_different_forum_ids_is_not_merged"
+        ),
+    ),
+    Probe(
+        label="unchanged reruns repair a stale mirror",
+        path="scripts/conference_stats.py",
+        old="                    if not _mirror_is_current(",
+        new="                    if False and not _mirror_is_current(",
+        test=(
+            "tests/test_conference_stats.py"
+            "::test_unchanged_rerun_repairs_a_stale_mirror"
+        ),
+    ),
+    Probe(
+        label="an unchanged rerun publishes a repaired earlier briefing date",
+        path="scripts/conference_stats.py",
+        old="                if _briefing_needs_repair(store, target_date, rows):",
+        new="                if False:",
+        test=(
+            "tests/test_conference_stats.py"
+            "::test_unchanged_rerun_repairs_a_non_latest_missing_briefing"
+        ),
+    ),
+    Probe(
+        label="a present paper_url without an id does not fall back to uid",
+        path="scripts/conference_program.py",
+        old="            if not forum_id:",
+        new="            if False:",
+        test=(
+            "tests/test_conference_program.py"
+            "::test_present_paper_url_without_an_id_does_not_fall_back_to_uid"
+        ),
+    ),
+    Probe(
+        label="the pipeline passes all conference configs when publishing",
+        path="scripts/run_pipelines.py",
+        old="                publish_source_cfgs=all_conference_sources,",
+        new="                publish_source_cfgs=stats_sources,",
+        test=(
+            "tests/test_run_pipelines.py"
+            "::test_run_pipeline_conference_runs_stats_without_credentials"
+        ),
+    ),
+    Probe(
+        label="report text breaks autolink literal schemes",
+        path="scripts/conference_stats.py",
+        old='    text = text.replace("://", ":\\u200b//")',
+        new='    text = text.replace("://", "://")',
+        test=(
+            "tests/test_conference_stats.py" "::test_cell_breaks_gfm_autolink_literals"
+        ),
+    ),
+    Probe(
+        label="overlong topic text is rejected",
+        path="scripts/conference_program.py",
+        old="            if len(topic) > MAX_FIELD_CHARS:",
+        new="            if False:",
+        test=(
+            "tests/test_conference_program.py"
+            "::test_normalize_program_bounds_overlong_text_fields"
+        ),
+    ),
+    Probe(
+        label="the mirror copy reads one consistent source snapshot",
+        path="scripts/conference_stats.py",
+        old='            source_connection.execute("BEGIN")',
+        new="            pass",
+        test=(
+            "tests/test_conference_stats.py"
+            "::test_mirror_export_does_not_mix_snapshot_generations"
+        ),
+    ),
+    Probe(
+        label="exported CSV cells pass through formula neutralization",
+        path="scripts/conference_stats.py",
+        old="            writer.writerow([_csv_safe(row.get(column)) for column in columns])",
+        new="            writer.writerow([row.get(column) for column in columns])",
+        test=(
+            "tests/test_conference_stats.py"
+            "::test_export_neutralizes_formula_payloads_at_the_file_boundary"
+        ),
+    ),
+    Probe(
+        label="overlong uid values are rejected",
+        path="scripts/conference_program.py",
+        old="        if len(uid) > MAX_UID_CHARS:",
+        new="        if False:",
+        test=(
+            "tests/test_conference_program.py"
+            "::test_normalize_program_bounds_identity_and_url_lengths"
+        ),
+    ),
+    Probe(
+        label="the mirror check notices group-read permission loss",
+        path="scripts/conference_stats.py",
+        old="            if not stat.S_IMODE(info.st_mode) & stat.S_IRGRP:",
+        new="            if False:",
+        test=(
+            "tests/test_conference_stats.py"
+            "::test_unchanged_rerun_self_heals_group_readable_mirror"
+        ),
+    ),
+    Probe(
+        label="report-only changes wait for an explicit force rebuild",
+        path="scripts/conference_stats.py",
+        old="    if _load_briefing_state().get(snapshot_date) != fingerprint:",
+        new="    if True:",
+        test=(
+            "tests/test_conference_stats.py"
+            "::test_report_config_change_without_force_does_not_republish"
+        ),
+    ),
+    Probe(
+        label="unchanged reruns repair exports for every snapshot date",
+        path="scripts/conference_stats.py",
+        old="            if _export_is_current(export_dir, row):",
+        new="            if True:",
+        test=(
+            "tests/test_conference_stats.py"
+            "::test_unchanged_rerun_repairs_a_non_latest_missing_export"
+        ),
+    ),
+    Probe(
+        label="export freshness notices a lost group-read policy",
+        path="scripts/conference_stats.py",
+        old=(
+            "                if (\n"
+            "                    not stat.S_IMODE(info.st_mode) & stat.S_IRGRP\n"
+            "                    or info.st_gid != directory_gid\n"
+            "                ):\n"
+            "                    return False\n"
+        ),
+        new="                if False:\n                    return False\n",
+        test=(
+            "tests/test_conference_stats.py"
+            "::test_unchanged_rerun_self_heals_group_readable_exports"
+        ),
+    ),
+    Probe(
+        label="adversarial paths are neutralized before publication validation",
+        path="scripts/conference_stats.py",
+        old='    text = text.replace("/", "&#47;")',
+        new="    text = text",
+        test=(
+            "tests/test_conference_stats.py"
+            "::test_adversarial_feed_text_does_not_block_publication"
+        ),
+    ),
+    Probe(
+        label="overlong accepted decisions are rejected before presentation parsing",
+        path="scripts/conference_program.py",
+        old="        if len(decision) > MAX_DECISION_CHARS:",
+        new="        if False:",
+        test=(
+            "tests/test_conference_program.py"
+            "::test_normalize_program_rejects_overlong_decision_and_author_name"
+        ),
+    ),
+    Probe(
+        label="the mirror check compares the archive column schema",
+        path="scripts/conference_stats.py",
+        old="                if mirror_columns != source_columns:",
+        new="                if False:",
+        test=(
+            "tests/test_conference_stats.py"
+            "::test_unchanged_rerun_repairs_a_changed_mirror_schema"
+        ),
+    ),
+    Probe(
+        label="conference overview bounds its field payload",
+        path="scripts/mcp_queries.py",
+        old='                        "LIMIT 200",',
+        new='                        "LIMIT 1000",',
+        test=(
+            "tests/test_mcp_readonly.py"
+            "::test_conference_overview_bounds_the_field_payload"
+        ),
+    ),
+    Probe(
+        label="non-ISO snapshot dates are rejected before any store write",
+        path="scripts/conference_stats.py",
+        old='    if not isinstance(value, str) or re.fullmatch(r"\\d{4}-\\d{2}-\\d{2}", value) is None:',
+        new="    if False:",
+        test=(
+            "tests/test_conference_stats.py"
+            "::test_non_iso_snapshot_date_is_rejected_before_any_write"
+        ),
+    ),
+    Probe(
+        label="conference field search folds Unicode case",
+        path="scripts/mcp_queries.py",
+        old="                        \"(casefold(f.field) LIKE ? ESCAPE '\\\\' \"",
+        new="                        \"(lower(f.field) LIKE ? ESCAPE '\\\\' \"",
+        test=(
+            "tests/test_mcp_readonly.py"
+            "::test_conference_field_query_is_unicode_case_insensitive"
+        ),
+    ),
 )
 
 
@@ -2093,12 +2488,18 @@ def _run_test(node: str) -> tuple[int, str]:
     treating any non-zero exit as "the mutation turned it red" would report a
     probe as working when its test was renamed or deleted.
     """
-    completed = subprocess.run(
-        [sys.executable, "-m", "pytest", "-q", "--tb=no", "-rf", node],
-        cwd=REPO_ROOT,
-        capture_output=True,
-        text=True,
-    )
+    # A mutation can keep both the byte size and the mtime second unchanged
+    # (e.g. swapping `==` for `!=`); a shared __pycache__ would then execute
+    # stale bytecode and report a false healthy probe.  Compile into a fresh
+    # cache prefix for each probe so the mutated source is always what runs.
+    with tempfile.TemporaryDirectory(prefix="dailyinfo-probe-") as cache_dir:
+        completed = subprocess.run(
+            [sys.executable, "-m", "pytest", "-q", "--tb=no", "-rf", node],
+            cwd=REPO_ROOT,
+            capture_output=True,
+            text=True,
+            env={**os.environ, "PYTHONPYCACHEPREFIX": cache_dir},
+        )
     return completed.returncode, completed.stdout + completed.stderr
 
 

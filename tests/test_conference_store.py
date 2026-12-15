@@ -373,7 +373,7 @@ def _summary(forum_id: str = "forum-1"):
     }
 
 
-def test_v1_database_migrates_to_v3_and_preserves_papers(tmp_path):
+def test_v1_database_migrates_to_v4_and_preserves_papers(tmp_path):
     path = tmp_path / "conference.sqlite3"
     _create_v1_database(path)
 
@@ -389,7 +389,7 @@ def test_v1_database_migrates_to_v3_and_preserves_papers(tmp_path):
         store.conn.execute(
             "SELECT value FROM meta WHERE key = 'schema_version'"
         ).fetchone()["value"]
-        == "3"
+        == "4"
     )
     venue_columns = {
         row["name"] for row in store.conn.execute("PRAGMA table_info(venues)")
@@ -410,7 +410,7 @@ def test_v1_database_migrates_to_v3_and_preserves_papers(tmp_path):
     store.close()
 
 
-def test_v2_database_migrates_to_v3(tmp_path):
+def test_v2_database_migrates_to_v4(tmp_path):
     path = tmp_path / "conference.sqlite3"
     store = ConferenceStore(path)
     store.conn.execute("DROP TABLE events")
@@ -425,7 +425,7 @@ def test_v2_database_migrates_to_v3(tmp_path):
         migrated.conn.execute(
             "SELECT value FROM meta WHERE key = 'schema_version'"
         ).fetchone()["value"]
-        == "3"
+        == "4"
     )
     venue_columns = {
         row["name"] for row in migrated.conn.execute("PRAGMA table_info(venues)")
@@ -557,7 +557,7 @@ def test_v1_tables_without_meta_row_still_migrate(tmp_path):
         store.conn.execute(
             "SELECT value FROM meta WHERE key = 'schema_version'"
         ).fetchone()["value"]
-        == "3"
+        == "4"
     )
     venue_columns = {
         row["name"] for row in store.conn.execute("PRAGMA table_info(venues)")
@@ -735,3 +735,274 @@ def test_v3_database_without_attempt_columns_is_upgraded(tmp_path):
     }
     assert {"attempts", "last_error"} <= columns
     reopened.close()
+
+
+ARCHIVE_TABLES = {
+    "archive_snapshots",
+    "archive_papers",
+    "archive_paper_institutions",
+    "archive_institutions",
+    "archive_institution_fields",
+    "archive_fields",
+    "archive_aliases",
+}
+
+
+def _archive_snapshot(
+    snapshot_id: str = "openreview_neurips_2026:2026-12-15:main",
+    *,
+    source: str = "openreview_neurips_2026",
+    snapshot_date: str = "2026-12-15",
+    fetched_at_ms: int = 1000,
+):
+    return {
+        "snapshot_id": snapshot_id,
+        "source": source,
+        "display_name": "NeurIPS 2026",
+        "snapshot_date": snapshot_date,
+        "track": "main",
+        "program_url": "https://neurips.cc/program",
+        "provider": "virtual_program_json",
+        "feed_sha256": "a" * 64,
+        "fetched_at_ms": fetched_at_ms,
+        "denominator_papers": 2,
+        "record_count": 3,
+        "duplicate_records": 1,
+        "field_source": "topic",
+        "alias_table_version": "1",
+        "alias_table_sha256": "b" * 64,
+        "status": "complete",
+        "created_ms": 2000,
+    }
+
+
+def _archive_rows(snapshot_id: str = "openreview_neurips_2026:2026-12-15:main"):
+    return {
+        "papers": [
+            {
+                "paper_id": f"paper-{n}",
+                "title": f"Paper {n}",
+                "presentation": "poster",
+                "field": "Deep Learning->Generative Models",
+                "field_group": "Deep Learning",
+                "source_url": f"https://openreview.net/forum?id=paper-{n}",
+                "author_count": 2,
+                "unknown_authors": 0,
+            }
+            for n in (1, 2)
+        ],
+        "paper_institutions": [
+            {
+                "paper_id": "paper-1",
+                "institution": "Tsinghua University",
+                "share": "1/2",
+                "raw_institutions": '["Tsinghua University"]',
+                "unmapped": 0,
+            },
+            {
+                "paper_id": "paper-2",
+                "institution": "Some Unknown Lab",
+                "share": "1/2",
+                "raw_institutions": '["Some Unknown Lab"]',
+                "unmapped": 1,
+            },
+        ],
+        "institutions": [
+            {
+                "institution": "Tsinghua University",
+                "rank": 1,
+                "papers": 1,
+                "fractional_papers": "0.500000",
+                "pct_of_papers": "50.00",
+                "unmapped": 0,
+                "country": "CN",
+                "sector": "academia",
+            },
+            {
+                "institution": "Some Unknown Lab",
+                "rank": 0,
+                "papers": 1,
+                "fractional_papers": "0.500000",
+                "pct_of_papers": "50.00",
+                "unmapped": 1,
+                "country": "",
+                "sector": "",
+            },
+        ],
+        "institution_fields": [
+            {
+                "institution": "Tsinghua University",
+                "field": "Deep Learning->Generative Models",
+                "papers": 1,
+            }
+        ],
+        "fields": [
+            {
+                "field": "Deep Learning->Generative Models",
+                "field_group": "Deep Learning",
+                "papers": 2,
+            }
+        ],
+        "aliases": [
+            {
+                "raw": "Tsinghua University",
+                "canonical": "Tsinghua University",
+                "unmapped": 0,
+                "curated": 1,
+            },
+            {
+                "raw": "Some Unknown Lab",
+                "canonical": "Some Unknown Lab",
+                "unmapped": 1,
+                "curated": 0,
+            },
+        ],
+    }
+
+
+def test_new_database_uses_schema_v4_with_archive_tables(tmp_path):
+    store = ConferenceStore(tmp_path / "conference.sqlite3")
+
+    version = store.conn.execute(
+        "SELECT value FROM meta WHERE key = 'schema_version'"
+    ).fetchone()["value"]
+    tables = {
+        row["name"]
+        for row in store.conn.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table'"
+        )
+    }
+
+    assert version == "4"
+    assert ARCHIVE_TABLES <= tables
+    store.close()
+
+
+def test_v3_database_migrates_to_v4_and_preserves_submission_rows(tmp_path):
+    path = tmp_path / "conference.sqlite3"
+    store = ConferenceStore(path)
+    run = _start(store, now_ms=1_000)
+    store.commit_page(
+        run_id=run.run_id,
+        papers=[_paper(1)],
+        cursor_after="forum-1",
+        candidate_watermark_ms=1_000,
+        total_expected=1,
+        raw_count=1,
+        now_ms=1_000,
+    )
+    for table in sorted(ARCHIVE_TABLES):
+        store.conn.execute(f"DROP TABLE {table}")
+    store.conn.execute("UPDATE meta SET value = '3' WHERE key = 'schema_version'")
+    store.conn.commit()
+    store.close()
+
+    migrated = ConferenceStore(path)
+
+    assert (
+        migrated.conn.execute(
+            "SELECT value FROM meta WHERE key = 'schema_version'"
+        ).fetchone()["value"]
+        == "4"
+    )
+    tables = {
+        row["name"]
+        for row in migrated.conn.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table'"
+        )
+    }
+    assert ARCHIVE_TABLES <= tables
+    assert migrated.papers_count("iclr") == 1
+    migrated.close()
+
+
+def test_archive_snapshot_roundtrip_replaces_same_day_and_orders_latest(tmp_path):
+    store = ConferenceStore(tmp_path / "conference.sqlite3")
+    snapshot = _archive_snapshot()
+    rows = _archive_rows()
+
+    store.save_archive_snapshot(snapshot, **rows)
+
+    loaded = store.load_archive_snapshot(snapshot["snapshot_id"])
+    assert loaded["snapshot"] == snapshot
+    assert [p["paper_id"] for p in loaded["papers"]] == ["paper-1", "paper-2"]
+    assert loaded["paper_institutions"][0]["institution"] == "Tsinghua University"
+    assert loaded["institutions"][0]["unmapped"] == 0
+    assert loaded["institutions"][1]["unmapped"] == 1
+    assert loaded["institution_fields"][0]["papers"] == 1
+    assert loaded["fields"][0]["papers"] == 2
+    assert [a["raw"] for a in loaded["aliases"]] == [
+        "Some Unknown Lab",
+        "Tsinghua University",
+    ]
+
+    # Same snapshot id re-run: old rows must not survive alongside new ones.
+    replaced_rows = _archive_rows()
+    replaced_rows["papers"] = replaced_rows["papers"][:1]
+    replaced_rows["paper_institutions"] = replaced_rows["paper_institutions"][:1]
+    replaced_rows["institutions"] = replaced_rows["institutions"][:1]
+    replaced_rows["institution_fields"] = replaced_rows["institution_fields"][:1]
+    replaced_rows["fields"] = replaced_rows["fields"][:1]
+    replaced_rows["aliases"] = replaced_rows["aliases"][:1]
+    store.save_archive_snapshot(snapshot, **replaced_rows)
+    reloaded = store.load_archive_snapshot(snapshot["snapshot_id"])
+    assert [p["paper_id"] for p in reloaded["papers"]] == ["paper-1"]
+    assert len(reloaded["aliases"]) == 1
+
+    older = _archive_snapshot(
+        "openreview_neurips_2026:2026-12-14:main",
+        snapshot_date="2026-12-14",
+        fetched_at_ms=500,
+    )
+    other_source = _archive_snapshot(
+        "openreview_icml_2026:2026-12-15:main",
+        source="openreview_icml_2026",
+        fetched_at_ms=900,
+    )
+    store.save_archive_snapshot(older)
+    store.save_archive_snapshot(other_source)
+
+    assert (
+        store.latest_archive_snapshot("openreview_neurips_2026")["snapshot_id"]
+        == snapshot["snapshot_id"]
+    )
+    ordered = store.list_archive_snapshots()
+    assert [s["snapshot_id"] for s in ordered] == [
+        snapshot["snapshot_id"],
+        other_source["snapshot_id"],
+        older["snapshot_id"],
+    ]
+    assert [
+        s["snapshot_id"] for s in store.list_archive_snapshots(date="2026-12-14")
+    ] == [older["snapshot_id"]]
+    assert store.load_archive_snapshot("missing") is None
+    store.close()
+
+
+def test_archive_aliases_keep_one_to_many_composite_mappings(tmp_path):
+    store = ConferenceStore(tmp_path / "conference.sqlite3")
+    snapshot = _archive_snapshot()
+    raw = "Inria, Ecole Normale Superieure"
+    aliases = [
+        {
+            "raw": raw,
+            "canonical": "Inria",
+            "unmapped": 0,
+            "curated": 1,
+        },
+        {
+            "raw": raw,
+            "canonical": "Ecole Normale Superieure",
+            "unmapped": 0,
+            "curated": 1,
+        },
+    ]
+
+    store.save_archive_snapshot(snapshot, aliases=aliases)
+
+    loaded = store.load_archive_snapshot(snapshot["snapshot_id"])
+    assert [(a["raw"], a["canonical"]) for a in loaded["aliases"]] == [
+        (raw, "Ecole Normale Superieure"),
+        (raw, "Inria"),
+    ]
+    store.close()

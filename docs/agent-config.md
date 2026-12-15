@@ -38,6 +38,7 @@ volumes:
 ```
 
 只要 dailyinfo 的数据根保持默认值，就会自动跟着这套备份流程被快照到云盘，**dailyinfo 这一侧不用做任何事**。
+会议统计的按快照导出与只读镜像位于 `conference/stats/`，随整个数据根一起备份。
 
 排查：
 
@@ -62,7 +63,7 @@ docker compose ps                                       # backup-cron 是否在�
 | `0 4 * * *`  | `dailyinfo run -p 1` | Pipeline 1：期刊论文 |
 | `30 4 * * *` | `dailyinfo run -p 2` | Pipeline 2：AI 资讯 |
 | `45 4 * * *` | `dailyinfo run -p 7` | Pipeline 7：政府/资助通知（canonical + MCP，不推 Discord） |
-| `0 5 * * *`  | `dailyinfo run -p 6` | Pipeline 6：OpenReview 会议投稿 |
+| `0 5 * * *`  | `dailyinfo run -p 6` | Pipeline 6：OpenReview 会议投稿 + 已启用的机构/领域统计快照（canonical `conference`，不推 Discord） |
 | `30 5 * * *` | `dailyinfo push -c ai_news,code,resource` | 早间推送 |
 | `0 6 * * *`  | `dailyinfo push -c papers` | 论文推送 |
 | `0 7 * * *`  | `dailyinfo push -c arxiv` | arXiv 推送 |
@@ -98,6 +99,8 @@ docker compose ps                                       # backup-cron 是否在�
 dailyinfo run                      # 立即跑一次所有 pipeline（幂等，可重复触发）
 dailyinfo run -f all               # 强制刷新今天所有数据源
 dailyinfo run -p 1 -f arxiv_cs_ai  # 强制刷新单个源
+dailyinfo conference-stats         # 生成会议统计快照与 canonical `conference` 简报
+dailyinfo conference-stats --snapshot-date 2026-12-15   # 补跑指定快照日期
 dailyinfo push                     # 立即推送今天已生成的 briefings
 dailyinfo push -d 2026-04-22       # 补推指定日期的 briefings
 dailyinfo status                   # 查看 briefings / pushed 的文件数

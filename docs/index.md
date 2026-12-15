@@ -8,20 +8,20 @@ DailyInfo is an automated research intelligence collector for AI for Science res
 
 ## How It Works
 
-One orchestrated system, six independent information pipelines:
+One orchestrated system, seven independent information pipelines:
 
 ```text
 FreshRSS / scrape / API / OpenReview
   -> dailyinfo run
-  -> canonical PublicationStore (five regular categories)
+  -> canonical PublicationStore (seven categories)
      + conference SQLite + review briefings
   -> dailyinfo push / publish --sink web|discord
   -> Discord + Web + local archive
 ```
 
-1. **Collect** — six independent pipelines pull from 40+ feeds, pages, APIs, and OpenReview. A failure in one never blocks the others.
-2. **Summarize and finalize** — DeepSeek produces structured Chinese summaries. The five regular categories are validated into one canonical `PublicationBundle` per category/date; conference submissions and public reviews live in a dedicated SQLite store, with deterministic listings and AI review briefings.
-3. **Deliver** — `dailyinfo push` sends Discord; `dailyinfo publish --sink web` sends the canonical Web bundle. Conference pushes a compact one-line-per-paper digest. Delivery state is independent and retryable.
+1. **Collect** — seven independent pipelines pull from 40+ feeds, pages, APIs, and OpenReview. A failure in one never blocks the others.
+2. **Summarize and finalize** — DeepSeek produces structured Chinese summaries. The seven canonical categories (`papers`, `ai_news`, `code`, `resource`, `arxiv`, `funding`, `conference`) are validated into one canonical `PublicationBundle` per category/date. Conference statistics snapshots produce the snapshot-day `conference` briefing; conference submissions and public reviews remain in a dedicated SQLite store with deterministic listings and AI review briefings.
+3. **Deliver** — `dailyinfo push` sends Discord; `dailyinfo publish --sink web` sends the canonical Web bundle. The legacy conference review digest pushes one line per paper. Delivery state is independent and retryable.
 
 You wake up to a curated digest of everything relevant to your field — no feed readers to check, no email, no noise.
 
@@ -31,6 +31,7 @@ You wake up to a curated digest of everything relevant to your field — no feed
 |---|---|
 | **Seven pipelines** | Papers (30+ journals, including Chinese water-resources journals) · AI news · arXiv CS.AI (up to 500 preprints/day) · GitHub trending + HuggingFace models · University notices · Conference submissions (ICLR 2027, ICML 2027, NeurIPS 2026) · Government funding notices (deadlines tracked until expiry) |
 | **Review-aware conference digest** | OpenReview submissions, public reviews, decisions, rebuttals, and rating signals; Discord gets one line per paper, detailed briefings stay local |
+| **Conference statistics snapshots** | Institution and field statistics from the venue program feed, with curated institution aliases, unmapped affiliations kept separate, snapshot-day canonical briefings, CSV/JSON exports, and six read-only MCP tools |
 | **Chinese-first briefings** | AI summaries in Chinese with automatic fallback to a Zhipu GLM model when the primary API fails |
 | **Configuration-driven** | Sources live in `config/packs/*.json`; enable a pack (and discipline filter) in your data-root `subscription.json` — no code changes required. See `config/packs/README.md` |
 | **Idempotent & safe to rerun** | Sources with today's briefing are skipped; pushed files are never re-sent |
@@ -70,14 +71,16 @@ Default data root: `~/.myagentdata/dailyinfo/`. Override it with `DAILYINFO_DATA
 ```text
 ~/.myagentdata/dailyinfo/
 ├── freshrss/data/       # FreshRSS SQLite + config
-├── conference/          # OpenReview SQLite (submissions, replies, review summary)
+├── conference/          # OpenReview SQLite + archive_* statistics snapshots (schema v4)
+│   └── stats/           # Per-snapshot CSV/JSON exports + archive-only MCP mirror
 ├── briefings/           # Files waiting to be pushed
 │   ├── papers/
 │   ├── ai_news/
 │   ├── arxiv/
 │   ├── code/
 │   ├── resource/
-│   └── conference/      # deterministic listing + detailed AI review briefings
+│   ├── conference/      # deterministic listing + detailed AI review briefings
+│   └── funding/         # funding notice Markdown
 ├── pushed/              # Successfully pushed archive
 │   ├── papers/
 │   ├── ai_news/
@@ -129,9 +132,13 @@ docker compose up -d
 | `dailyinfo run -p 3` | Pipeline 3: arXiv CS.AI |
 | `dailyinfo run -p 4` | Pipeline 4: code trending |
 | `dailyinfo run -p 5` | Pipeline 5: university notices |
-| `dailyinfo run -p 6` | Pipeline 6: OpenReview conference submissions |
+| `dailyinfo run -p 6` | Pipeline 6: OpenReview conference submissions and enabled conference statistics |
 | `dailyinfo run -p 6 --source openreview_iclr_2027` | One conference source |
 | `dailyinfo run -p 7` | Pipeline 7: government funding notices (no Discord sink) |
+| `dailyinfo conference-stats` | Build conference institution/field statistics snapshots and the canonical `conference` briefing |
+| `dailyinfo conference-stats --source openreview_neurips_2026` | One statistics-enabled conference source |
+| `dailyinfo conference-stats --snapshot-date 2026-12-15` | Backfill or select a snapshot date |
+| `dailyinfo conference-stats --force` | Rebuild and re-render the same day |
 | `dailyinfo run -f all` | Force regeneration for all sources |
 | `dailyinfo push` | Push pending briefings to Discord and archive them |
 | `dailyinfo push -c conference` | Push only the conference review digest |
@@ -187,11 +194,12 @@ Production scheduling is owned by dailyinfo: the `scheduler` container reads `de
 | Timed `run` / `push` | dailyinfo `scheduler` container (default); external cron, myopenclaw, or agent runtime optional |
 | Timed Web publish | dailyinfo host launchd task (macOS default); systemd timer/cron on Linux |
 
-> Pipeline 6 (conference) is not yet part of `deploy/crontab.*`. Until the scheduler follow-up lands, run it manually with `dailyinfo run -p 6` and `dailyinfo push -c conference`, or add it to an external cron. Pipeline 7 (funding) is scheduled at 04:45 and deliberately has no Discord sink: its canonical briefing is read through the MCP and published by the normal web-publish task.
+> Pipeline 6 (conference) is not yet part of `deploy/crontab.*`. Until the scheduler follow-up lands, run it manually with `dailyinfo run -p 6` (which also runs the enabled conference statistics stage) and `dailyinfo push -c conference`, use `dailyinfo conference-stats` to rebuild a snapshot explicitly, or add it to an external cron. Pipeline 7 (funding) is scheduled at 04:45 and deliberately has no Discord sink: its canonical briefing is read through the MCP and published by the normal web-publish task.
 
 ## Documentation
 
 - [Architecture](architecture.md)
+- [Publication Architecture](publication-architecture.md)
 - [CLI Reference](cli.md)
 - [Agent Config](agent-config.md)
 - [Information Sources](sources.md)

@@ -21,11 +21,169 @@ import time
 import uuid
 from typing import Any, Iterable
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 # A RUNNING row whose heartbeat is older than this is assumed dead.  The sync
 # layer resumes from its committed cursor instead of starting over.
 STALE_RUN_MS = 5 * 60 * 1000
 _BRIEF_CHUNK = 500
+
+# Conference statistics snapshots are a separate, append-only-by-date dataset
+# stored beside the submission-monitoring tables.  They never share a table
+# with papers/reviews, so a stats failure cannot touch the sync queue.
+_ARCHIVE_TABLES = (
+    """
+    CREATE TABLE IF NOT EXISTS archive_snapshots (
+        snapshot_id TEXT PRIMARY KEY,
+        source TEXT NOT NULL,
+        display_name TEXT NOT NULL,
+        snapshot_date TEXT NOT NULL,
+        track TEXT NOT NULL DEFAULT 'main',
+        program_url TEXT NOT NULL,
+        provider TEXT NOT NULL,
+        feed_sha256 TEXT NOT NULL,
+        fetched_at_ms INTEGER NOT NULL,
+        denominator_papers INTEGER NOT NULL,
+        record_count INTEGER NOT NULL,
+        duplicate_records INTEGER NOT NULL DEFAULT 0,
+        field_source TEXT NOT NULL,
+        alias_table_version TEXT NOT NULL,
+        alias_table_sha256 TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'complete',
+        created_ms INTEGER NOT NULL,
+        UNIQUE(source, snapshot_date, track)
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS archive_papers (
+        snapshot_id TEXT NOT NULL,
+        paper_id TEXT NOT NULL,
+        title TEXT NOT NULL,
+        presentation TEXT NOT NULL DEFAULT '',
+        field TEXT NOT NULL DEFAULT '',
+        field_group TEXT NOT NULL DEFAULT '',
+        source_url TEXT NOT NULL DEFAULT '',
+        author_count INTEGER NOT NULL,
+        unknown_authors INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (snapshot_id, paper_id)
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS archive_paper_institutions (
+        snapshot_id TEXT NOT NULL,
+        paper_id TEXT NOT NULL,
+        institution TEXT NOT NULL,
+        share TEXT NOT NULL,
+        raw_institutions TEXT NOT NULL DEFAULT '[]',
+        unmapped INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (snapshot_id, paper_id, institution)
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS archive_institutions (
+        snapshot_id TEXT NOT NULL,
+        institution TEXT NOT NULL,
+        rank INTEGER NOT NULL DEFAULT 0,
+        papers INTEGER NOT NULL,
+        fractional_papers TEXT NOT NULL,
+        pct_of_papers TEXT NOT NULL,
+        unmapped INTEGER NOT NULL DEFAULT 0,
+        country TEXT NOT NULL DEFAULT '',
+        sector TEXT NOT NULL DEFAULT '',
+        PRIMARY KEY (snapshot_id, institution)
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS archive_institution_fields (
+        snapshot_id TEXT NOT NULL,
+        institution TEXT NOT NULL,
+        field TEXT NOT NULL,
+        papers INTEGER NOT NULL,
+        PRIMARY KEY (snapshot_id, institution, field)
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS archive_fields (
+        snapshot_id TEXT NOT NULL,
+        field TEXT NOT NULL,
+        field_group TEXT NOT NULL DEFAULT '',
+        papers INTEGER NOT NULL,
+        PRIMARY KEY (snapshot_id, field)
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS archive_aliases (
+        snapshot_id TEXT NOT NULL,
+        raw TEXT NOT NULL,
+        canonical TEXT NOT NULL,
+        unmapped INTEGER NOT NULL DEFAULT 0,
+        curated INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (snapshot_id, raw, canonical)
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS archive_papers_field "
+    "ON archive_papers(snapshot_id, field)",
+    "CREATE INDEX IF NOT EXISTS archive_paper_institutions_institution "
+    "ON archive_paper_institutions(snapshot_id, institution)",
+    "CREATE INDEX IF NOT EXISTS archive_institutions_unmapped "
+    "ON archive_institutions(snapshot_id, unmapped)",
+)
+
+_ARCHIVE_SNAPSHOT_COLUMNS = (
+    "snapshot_id",
+    "source",
+    "display_name",
+    "snapshot_date",
+    "track",
+    "program_url",
+    "provider",
+    "feed_sha256",
+    "fetched_at_ms",
+    "denominator_papers",
+    "record_count",
+    "duplicate_records",
+    "field_source",
+    "alias_table_version",
+    "alias_table_sha256",
+    "status",
+    "created_ms",
+)
+_ARCHIVE_SNAPSHOT_DEFAULTS = {
+    "track": "main",
+    "duplicate_records": 0,
+    "status": "complete",
+}
+_ARCHIVE_CHILD_COLUMNS = {
+    "archive_papers": (
+        "paper_id",
+        "title",
+        "presentation",
+        "field",
+        "field_group",
+        "source_url",
+        "author_count",
+        "unknown_authors",
+    ),
+    "archive_paper_institutions": (
+        "paper_id",
+        "institution",
+        "share",
+        "raw_institutions",
+        "unmapped",
+    ),
+    "archive_institutions": (
+        "institution",
+        "rank",
+        "papers",
+        "fractional_papers",
+        "pct_of_papers",
+        "unmapped",
+        "country",
+        "sector",
+    ),
+    "archive_institution_fields": ("institution", "field", "papers"),
+    "archive_fields": ("field", "field_group", "papers"),
+    "archive_aliases": ("raw", "canonical", "unmapped", "curated"),
+}
 
 
 class ConferenceStoreError(RuntimeError):
@@ -106,8 +264,7 @@ class ConferenceStore:
         # deliberately uses the connection's own context manager rather than
         # _tx().
         with self.conn:
-            self.conn.executescript(
-                """
+            self.conn.executescript("""
                 CREATE TABLE IF NOT EXISTS meta (
                     key TEXT PRIMARY KEY,
                     value TEXT NOT NULL
@@ -245,8 +402,8 @@ class ConferenceStore:
                     ON events(source, status, created_ms);
                 CREATE INDEX IF NOT EXISTS events_forum
                     ON events(source, forum_id, status);
-                """
-            )
+                """)
+            self.conn.executescript(";\n".join(_ARCHIVE_TABLES) + ";")
         # Keep this additive even for a v3 database created by an earlier
         # build of this branch (the event queue shipped before attempts/
         # last_error were added).
@@ -268,14 +425,12 @@ class ConferenceStore:
             if columns and "reviews_watch_from_ms" not in columns:
                 self._migrate_v1_to_v2()
                 self._migrate_v2_to_v3()
+                self._migrate_v3_to_v4()
             elif columns and "ai_initialized_ms" not in columns:
                 self._migrate_v2_to_v3()
+                self._migrate_v3_to_v4()
             else:
-                with self._tx():
-                    self.conn.execute(
-                        "INSERT INTO meta(key, value) VALUES('schema_version', ?)",
-                        (str(SCHEMA_VERSION),),
-                    )
+                self._migrate_v3_to_v4()
             return
         try:
             found = int(row["value"])
@@ -291,8 +446,12 @@ class ConferenceStore:
         if found == 1:
             self._migrate_v1_to_v2()
             self._migrate_v2_to_v3()
+            self._migrate_v3_to_v4()
         elif found == 2:
             self._migrate_v2_to_v3()
+            self._migrate_v3_to_v4()
+        elif found == 3:
+            self._migrate_v3_to_v4()
         elif found < 1:
             raise ConferenceSchemaError(
                 f"conference database schema v{found} is older than any "
@@ -317,8 +476,7 @@ class ConferenceStore:
 
         with self._tx():
             self._add_column("venues", "ai_initialized_ms", "INTEGER")
-            self.conn.execute(
-                """
+            self.conn.execute("""
                 CREATE TABLE IF NOT EXISTS events (
                     event_id TEXT PRIMARY KEY,
                     source TEXT NOT NULL,
@@ -331,8 +489,7 @@ class ConferenceStore:
                     created_ms INTEGER NOT NULL,
                     updated_ms INTEGER NOT NULL
                 )
-                """
-            )
+                """)
             self.conn.execute(
                 "CREATE INDEX IF NOT EXISTS events_pending "
                 "ON events(source, status, created_ms)"
@@ -343,6 +500,17 @@ class ConferenceStore:
             )
             self.conn.execute(
                 "INSERT INTO meta(key, value) VALUES('schema_version', '3') "
+                "ON CONFLICT(key) DO UPDATE SET value = excluded.value"
+            )
+
+    def _migrate_v3_to_v4(self) -> None:
+        """Add the conference-stats archive tables; existing rows are untouched."""
+
+        with self._tx():
+            for statement in _ARCHIVE_TABLES:
+                self.conn.execute(statement)
+            self.conn.execute(
+                "INSERT INTO meta(key, value) VALUES('schema_version', '4') "
                 "ON CONFLICT(key) DO UPDATE SET value = excluded.value"
             )
 
@@ -1287,3 +1455,142 @@ class ConferenceStore:
             "first_seen_ms": row["first_seen_ms"],
             "briefed_date": row["briefed_date"],
         }
+
+    # ------------------------------------------------------------------
+    # Conference statistics archive
+    # ------------------------------------------------------------------
+    def save_archive_snapshot(
+        self,
+        snapshot: dict,
+        *,
+        papers: Iterable[dict] = (),
+        paper_institutions: Iterable[dict] = (),
+        institutions: Iterable[dict] = (),
+        institution_fields: Iterable[dict] = (),
+        fields: Iterable[dict] = (),
+        aliases: Iterable[dict] = (),
+    ) -> None:
+        """Store one complete archive snapshot; a same-id re-run replaces it.
+
+        Every table is written in one transaction, so a failed build can never
+        leave a half-replaced snapshot behind.
+        """
+
+        if not isinstance(snapshot, dict):
+            raise ValueError("archive snapshot must be a mapping")
+        values: dict[str, Any] = {}
+        for column in _ARCHIVE_SNAPSHOT_COLUMNS:
+            if column in snapshot:
+                values[column] = snapshot[column]
+            elif column in _ARCHIVE_SNAPSHOT_DEFAULTS:
+                values[column] = _ARCHIVE_SNAPSHOT_DEFAULTS[column]
+            else:
+                raise ValueError(f"archive snapshot is missing {column!r}")
+        snapshot_id = values["snapshot_id"]
+        if not isinstance(snapshot_id, str) or not snapshot_id:
+            raise ValueError("archive snapshot_id must be a non-empty string")
+        child_rows = {
+            "archive_papers": list(papers),
+            "archive_paper_institutions": list(paper_institutions),
+            "archive_institutions": list(institutions),
+            "archive_institution_fields": list(institution_fields),
+            "archive_fields": list(fields),
+            "archive_aliases": list(aliases),
+        }
+        with self._tx():
+            for table in _ARCHIVE_CHILD_COLUMNS:
+                self.conn.execute(
+                    f"DELETE FROM {table} WHERE snapshot_id = ?", (snapshot_id,)
+                )
+            self.conn.execute(
+                "DELETE FROM archive_snapshots WHERE snapshot_id = ?", (snapshot_id,)
+            )
+            snapshot_columns = ", ".join(_ARCHIVE_SNAPSHOT_COLUMNS)
+            snapshot_marks = ", ".join("?" for _ in _ARCHIVE_SNAPSHOT_COLUMNS)
+            self.conn.execute(
+                f"INSERT INTO archive_snapshots({snapshot_columns}) "
+                f"VALUES({snapshot_marks})",
+                tuple(values[column] for column in _ARCHIVE_SNAPSHOT_COLUMNS),
+            )
+            for table, child_columns in _ARCHIVE_CHILD_COLUMNS.items():
+                all_columns = ("snapshot_id",) + child_columns
+                marks = ", ".join("?" for _ in all_columns)
+                sql = f"INSERT INTO {table}({', '.join(all_columns)}) VALUES({marks})"
+                for row in child_rows[table]:
+                    if not isinstance(row, dict):
+                        raise ValueError(f"{table} rows must be mappings")
+                    missing = [c for c in child_columns if c not in row]
+                    if missing:
+                        raise ValueError(f"{table} row is missing {missing!r}")
+                    self.conn.execute(
+                        sql, (snapshot_id, *(row[c] for c in child_columns))
+                    )
+
+    def latest_archive_snapshot(self, source: str, track: str = "main") -> dict | None:
+        row = self.conn.execute(
+            "SELECT * FROM archive_snapshots WHERE source = ? AND track = ? "
+            "ORDER BY snapshot_date DESC, fetched_at_ms DESC LIMIT 1",
+            (source, track),
+        ).fetchone()
+        return dict(row) if row is not None else None
+
+    def load_archive_snapshot(self, snapshot_id: str) -> dict | None:
+        row = self.conn.execute(
+            "SELECT * FROM archive_snapshots WHERE snapshot_id = ?", (snapshot_id,)
+        ).fetchone()
+        if row is None:
+            return None
+
+        def select(sql: str) -> list[dict]:
+            return [
+                dict(item) for item in self.conn.execute(sql, (snapshot_id,)).fetchall()
+            ]
+
+        return {
+            "snapshot": dict(row),
+            "papers": select(
+                "SELECT * FROM archive_papers WHERE snapshot_id = ? "
+                "ORDER BY paper_id ASC"
+            ),
+            "paper_institutions": select(
+                "SELECT * FROM archive_paper_institutions WHERE snapshot_id = ? "
+                "ORDER BY paper_id ASC, institution ASC"
+            ),
+            "institutions": select(
+                "SELECT * FROM archive_institutions WHERE snapshot_id = ? "
+                "ORDER BY unmapped ASC, rank ASC, papers DESC, institution ASC"
+            ),
+            "institution_fields": select(
+                "SELECT * FROM archive_institution_fields WHERE snapshot_id = ? "
+                "ORDER BY institution ASC, field ASC"
+            ),
+            "fields": select(
+                "SELECT * FROM archive_fields WHERE snapshot_id = ? "
+                "ORDER BY papers DESC, field ASC"
+            ),
+            "aliases": select(
+                "SELECT * FROM archive_aliases WHERE snapshot_id = ? "
+                "ORDER BY raw ASC, canonical ASC"
+            ),
+        }
+
+    def list_archive_snapshots(
+        self, source: str | None = None, date: str | None = None
+    ) -> list[dict]:
+        clauses: list[str] = []
+        params: list[Any] = []
+        if source is not None:
+            clauses.append("source = ?")
+            params.append(source)
+        if date is not None:
+            clauses.append("snapshot_date = ?")
+            params.append(date)
+        where = f" WHERE {' AND '.join(clauses)}" if clauses else ""
+        rows = self.conn.execute(
+            "SELECT * FROM archive_snapshots"
+            + where
+            + " ORDER BY snapshot_date DESC, fetched_at_ms DESC, "
+            "source ASC, track ASC",
+            params,
+        ).fetchall()
+        return [dict(row) for row in rows]

@@ -2481,12 +2481,15 @@ def run_pipeline_conference() -> int:
 
     cfg, defaults, _templates = _load_sources()
     sources = _conference_sources(cfg)
+    all_conference_sources = _filter_sources(cfg, "conference", "api")
     if not sources:
         log("=== Pipeline 6: Conference Papers ===")
         log("  no enabled conference sources")
         return 0
 
     log("=== Pipeline 6: Conference Papers ===")
+    completed = 0
+    failures: list[str] = []
     if not _conference_credentials_present():
         # A missing credential is a configuration state, not an OpenReview
         # failure: failing the whole daily run because an optional data source
@@ -2496,51 +2499,71 @@ def run_pipeline_conference() -> int:
             "  [SKIP] OPENREVIEW_EMAIL/OPENREVIEW_PASSWORD not set; "
             "conference sources are disabled"
         )
-        return 0
-    store = ConferenceStore(CONFERENCE_DIR / "conference.sqlite3")
-    runtime: OpenReviewRuntime | None = None
-    completed = 0
-    failures: list[str] = []
-    try:
-        for source_cfg in sources:
-            name = str(source_cfg.get("name") or "?")
-            merged = {**defaults.get("conference_defaults", {}), **source_cfg}
-            log(f"  {name}...")
-            try:
-                if runtime is None:
-                    runtime = OpenReviewRuntime(merged)
-                provider = runtime.provider(merged)
-                result = sync_source(
-                    source_cfg=source_cfg,
-                    defaults=defaults,
-                    store=store,
-                    provider=provider,
-                    briefings_dir=BRIEFINGS_DIR,
-                    date=DATE,
-                    force=_is_forced(name),
-                    call_ai=call_ai,
+    else:
+        store = ConferenceStore(CONFERENCE_DIR / "conference.sqlite3")
+        runtime: OpenReviewRuntime | None = None
+        try:
+            for source_cfg in sources:
+                name = str(source_cfg.get("name") or "?")
+                merged = {**defaults.get("conference_defaults", {}), **source_cfg}
+                log(f"  {name}...")
+                try:
+                    if runtime is None:
+                        runtime = OpenReviewRuntime(merged)
+                    provider = runtime.provider(merged)
+                    result = sync_source(
+                        source_cfg=source_cfg,
+                        defaults=defaults,
+                        store=store,
+                        provider=provider,
+                        briefings_dir=BRIEFINGS_DIR,
+                        date=DATE,
+                        force=_is_forced(name),
+                        call_ai=call_ai,
+                    )
+                    log(f"    {result.outcome}: {result.message}")
+                    if result.briefing_path:
+                        log(f"    briefing: {result.briefing_path}")
+                    for ai_path in result.ai_briefing_paths:
+                        log(f"    AI briefing: {ai_path}")
+                    if result.fatal:
+                        failures.append(f"{name}: {result.outcome}")
+                    else:
+                        completed += 1
+                except Exception as exc:
+                    outcome = classify_openreview_error(exc)
+                    secret = os.environ.get(
+                        "OPENREVIEW_PASSWORD", ""
+                    ) or _read_env_value("OPENREVIEW_PASSWORD")
+                    message = one_line(str(exc), secret)
+                    log(f"    {outcome}: {message}")
+                    failures.append(f"{name}: {outcome}")
+        finally:
+            store.close()
+            if runtime is not None:
+                runtime.close()
+
+    stats_sources = [
+        source
+        for source in sources
+        if isinstance(source.get("stats"), dict) and source["stats"].get("enabled")
+    ]
+    if stats_sources:
+        from conference_stats import run_conference_stats
+
+        try:
+            results = run_conference_stats(
+                source_cfgs=stats_sources,
+                publish_source_cfgs=all_conference_sources,
+            )
+            for result in results:
+                detail = result.get("snapshot_id") or result.get("reason") or ""
+                log(
+                    f"  stats {result.get('source', '?')}: "
+                    f"{result.get('status', '?')} {detail}".rstrip()
                 )
-                log(f"    {result.outcome}: {result.message}")
-                if result.briefing_path:
-                    log(f"    briefing: {result.briefing_path}")
-                for ai_path in result.ai_briefing_paths:
-                    log(f"    AI briefing: {ai_path}")
-                if result.fatal:
-                    failures.append(f"{name}: {result.outcome}")
-                else:
-                    completed += 1
-            except Exception as exc:
-                outcome = classify_openreview_error(exc)
-                secret = os.environ.get("OPENREVIEW_PASSWORD", "") or _read_env_value(
-                    "OPENREVIEW_PASSWORD"
-                )
-                message = one_line(str(exc), secret)
-                log(f"    {outcome}: {message}")
-                failures.append(f"{name}: {outcome}")
-    finally:
-        store.close()
-        if runtime is not None:
-            runtime.close()
+        except Exception as exc:
+            failures.append(f"stats: {one_line(str(exc), '')}")
 
     if failures:
         raise RuntimeError("conference sources failed: " + "; ".join(failures))

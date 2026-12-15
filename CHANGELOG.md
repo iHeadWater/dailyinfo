@@ -11,6 +11,37 @@ tag without a filled section here is rejected instead of shipping empty notes.
 
 ## [Unreleased]
 
+### Added
+
+- Conference institution/field statistics snapshots: `dailyinfo conference-stats`
+  and a pipeline 6 statistics stage read the configured venue program feed
+  directly, dedupe accepted main-track papers by OpenReview forum id and `uid`,
+  resolve affiliations through `config/institution_aliases.json` (unmapped
+  affiliations stay separate), and write the schema v4 `archive_*` tables in
+  `conference/conference.sqlite3`.
+- Snapshot-day canonical `conference-{snapshot_date}` briefings, per-snapshot
+  CSV/JSON/manifest exports under `conference/stats/`, an archive-only
+  read-only mirror for the MCP, and six generated-mode MCP tools for conference
+  overview, institutions, fields and paper search.
+- `conference` is a canonical publication category in dailyinfo and the Web
+  publisher; the legacy Markdown sync ignores conference Markdown.
+
+### Changed
+
+- `deploy/bootstrap.sh` prepares `conference/stats` for the read-only MCP bind
+  mount and grants the MCP group recursive read access.
+- `DAILYINFO_PUBLICATION_GROUP_READ=1` now applies 0640 permissions to
+  conference statistics exports and the mirror; unchanged reruns repair
+  missing/stale exports, mirror permissions/schema and briefings for every
+  snapshot date.
+
+### Fixed
+
+- Conference statistics reports neutralize HTML, Markdown, GFM autolinks and
+  CSV formulas; feed identity/text fields are length-bounded, while MCP
+  conference queries use bounded SQL reads and cursor versions that include
+  snapshot generation and Unicode case folding.
+
 ## [0.3.2] - 2026-11-15
 
 ### Added

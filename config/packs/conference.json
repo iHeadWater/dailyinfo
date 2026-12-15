@@ -71,6 +71,24 @@
           "10"
         ]
       },
+      "stats": {
+        "enabled": true,
+        "provider": "virtual_program_json",
+        "program_url": "https://neurips.cc/static/virtual/data/neurips-2026-orals-posters.json",
+        "main_tracks": [
+          "https://openreview.net/group?id=NeurIPS.cc/2026/Conference"
+        ],
+        "accepted_prefix": "Accept",
+        "field_source": "topic",
+        "report": {
+          "top_institutions": 15,
+          "top_fields": 15,
+          "top_field_leaders": 5,
+          "institutions": [],
+          "fields": [],
+          "include_delta": true
+        }
+      },
       "note": "NeurIPS 2026",
       "verified_at": "2026-11-29"
     }

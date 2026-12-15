@@ -109,7 +109,13 @@ def test_install_creates_workspace_dirs(cli_mod, tmp_path, monkeypatch):
     result = CliRunner().invoke(cli_mod.cli, ["install"])
     assert result.exit_code == 0
 
-    from paths import BRIEFINGS_DIR, FRESHRSS_DATA, FUNDING_DIR, PUSHED_DIR
+    from paths import (
+        BRIEFINGS_DIR,
+        CONFERENCE_STATS_DIR,
+        FRESHRSS_DATA,
+        FUNDING_DIR,
+        PUSHED_DIR,
+    )
 
     assert FRESHRSS_DATA.exists()
     for cat in ("papers", "ai_news", "code", "resource", "arxiv"):
@@ -117,6 +123,35 @@ def test_install_creates_workspace_dirs(cli_mod, tmp_path, monkeypatch):
         assert (PUSHED_DIR / cat).is_dir()
     assert (BRIEFINGS_DIR / "funding").is_dir()
     assert FUNDING_DIR.is_dir()
+    assert CONFERENCE_STATS_DIR.is_dir()
+
+
+def test_conference_stats_forwards_source_date_and_force(cli_mod):
+    result = CliRunner().invoke(
+        cli_mod.cli,
+        [
+            "conference-stats",
+            "--source",
+            "openreview_neurips_2026",
+            "--snapshot-date",
+            "2026-12-15",
+            "--force",
+        ],
+    )
+
+    assert result.exit_code == 0
+    call = cli_mod.__test_calls__[-1]
+    assert call[:2] == [
+        cli_mod._python(),
+        str(cli_mod.SCRIPTS_DIR / "conference_stats.py"),
+    ]
+    assert call[2:] == [
+        "--source",
+        "openreview_neurips_2026",
+        "--snapshot-date",
+        "2026-12-15",
+        "--force",
+    ]
 
 
 def test_status_reports_file_counts(cli_mod):

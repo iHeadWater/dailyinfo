@@ -54,6 +54,7 @@ def _item_input(category: str, index: int = 1, *, external_id: str | None = None
         "resource": "dlut_zhxw",
         "arxiv": "arxiv_cs_ai",
         "funding": "nsfc_tzsm",
+        "conference": "openreview_neurips_2026",
     }
     source_urls = {
         "papers": f"https://www.nature.com/articles/demo-{index}",
@@ -62,6 +63,7 @@ def _item_input(category: str, index: int = 1, *, external_id: str | None = None
         "resource": f"https://news.dlut.edu.cn/info/demo-{index}.htm",
         "arxiv": f"https://arxiv.org/abs/2608.1234{index}",
         "funding": f"https://www.nsfc.gov.cn/publish/portal0/tab442/info-demo-{index}.htm",
+        "conference": "https://neurips.cc/static/virtual/data/neurips-2026-orals-posters.json",
     }
     default_external = {
         "papers": f"doi:10.1000/demo.{index}",
@@ -70,6 +72,7 @@ def _item_input(category: str, index: int = 1, *, external_id: str | None = None
         "resource": f"dlut-news-{index}",
         "arxiv": f"2608.1234{index}",
         "funding": None,
+        "conference": None,
     }
     return PublicationItemInput(
         source_name=source_names[category],
@@ -121,10 +124,18 @@ def test_funding_briefing_finalizes_as_a_canonical_category():
     assert bundle.items[0].source.url.startswith("https://www.nsfc.gov.cn/")
 
 
+def test_conference_briefing_finalizes_as_a_canonical_category():
+    bundle = _bundle("conference")
+
+    assert bundle.briefing.category == "conference"
+    assert bundle.briefing.id == "conference-2026-08-27"
+    assert bundle.items[0].source.name == "openreview_neurips_2026"
+    assert bundle.items[0].source.url.startswith("https://neurips.cc/")
+
+
 def test_category_contract_and_item_id_validation():
     assert validate_category("papers") == "papers"
-    with pytest.raises(PublicationValidationError):
-        validate_category("conference")
+    assert validate_category("conference") == "conference"
     with pytest.raises(PublicationValidationError):
         validate_category("social")
 
