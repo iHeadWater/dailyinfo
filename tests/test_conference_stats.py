@@ -755,7 +755,7 @@ def test_untrusted_feed_text_is_not_live_html_or_markdown(tmp_path):
         assert "[click](" not in text
         assert "https://evil.example/p)" not in text
         assert "&lt;img" in text
-        assert "&#58;\u200b//evil.example/p)" in text
+        assert "&#58;\u200b&#47;&#47;evil.example&#47;p)" in text
 
 
 def test_cell_breaks_gfm_autolink_literals():
@@ -772,6 +772,36 @@ def test_cell_breaks_gfm_autolink_literals():
         assert "://" not in cell
         assert not re.search(r"(?i)www\.", cell)
         assert not re.search(r"[\w.+-]+@[\w.-]+", cell)
+
+
+def test_adversarial_feed_text_does_not_block_publication(tmp_path):
+    table = _alias_table(tmp_path)
+    program = _program_from_records(
+        [
+            _record(
+                "p1",
+                title="Adversarial",
+                topic="Traceback (most recent call last)",
+                authors=[
+                    _author("/Users/attacker/x"),
+                    _author("localhost"),
+                    _author("Bearer abcdefghijklmnopqrstuvwx"),
+                    _author("api_key=abcdefghijklmnop"),
+                    _author("127.0.0.1"),
+                ],
+            )
+        ]
+    )
+    built = _build(tmp_path, program=program)
+    _save_built(tmp_path, built)
+
+    bundle = publish_conference_briefing(
+        "2026-12-15",
+        source_cfgs={"openreview_neurips_2026": _source_cfg()},
+        alias_table=table,
+    )
+
+    assert bundle.briefing.id == "conference-2026-12-15"
 
 
 def test_failed_mirror_export_preserves_the_previous_mirror(tmp_path):
@@ -1257,6 +1287,44 @@ def test_unchanged_rerun_self_heals_group_readable_mirror(tmp_path, monkeypatch)
             ).fetchone()[0]
             == 1
         )
+    finally:
+        connection.close()
+
+
+def test_unchanged_rerun_repairs_a_changed_mirror_schema(tmp_path, monkeypatch):
+    from paths import CONFERENCE_STATS_DIR
+
+    table = _alias_table(tmp_path)
+    monkeypatch.setattr(stats_module, "load_program", lambda cfg: _program())
+    now = datetime(2026, 12, 15, 1, 0, tzinfo=timezone.utc)
+    stats_module.run_conference_stats(
+        snapshot_date="2026-12-15",
+        source_cfgs=[_source_cfg()],
+        alias_table=table,
+        now=now,
+    )
+    mirror = CONFERENCE_STATS_DIR / "conference_stats.sqlite3"
+    connection = sqlite3.connect(str(mirror))
+    try:
+        connection.execute("ALTER TABLE archive_papers ADD COLUMN rogue TEXT")
+        connection.commit()
+    finally:
+        connection.close()
+
+    result = stats_module.run_conference_stats(
+        snapshot_date="2026-12-15",
+        source_cfgs=[_source_cfg()],
+        alias_table=table,
+        now=now,
+    )
+
+    assert result[0]["status"] == "skipped"
+    connection = sqlite3.connect(f"file:{mirror}?mode=ro", uri=True)
+    try:
+        columns = {
+            row[1] for row in connection.execute("PRAGMA table_info(archive_papers)")
+        }
+        assert "rogue" not in columns
     finally:
         connection.close()
 

@@ -39,6 +39,12 @@ MAX_AFFILIATION_CHARS = 1_000
 MAX_UID_CHARS = 512
 MAX_PAPER_URL_CHARS = 2_048
 MAX_FORUM_ID_CHARS = 256
+MAX_DECISION_CHARS = 512
+MAX_AUTHOR_NAME_CHARS = 512
+
+
+def _has_control_chars(value: str) -> bool:
+    return any(ord(char) < 32 or ord(char) == 127 for char in value)
 
 
 class ProgramFeedError(RuntimeError):
@@ -284,6 +290,8 @@ def normalize_program(data: dict, stats_cfg: dict) -> dict:
             accepted_prefix
         ):
             continue
+        if len(decision) > MAX_DECISION_CHARS:
+            raise ProgramFeedError("accepted record has an overlong decision")
         accepted_records += 1
         paper_url = item.get("paper_url")
         forum_id = ""
@@ -305,10 +313,14 @@ def normalize_program(data: dict, stats_cfg: dict) -> dict:
                 raise ProgramFeedError(
                     "accepted record is missing forum id in paper_url"
                 )
+            if _has_control_chars(forum_id):
+                raise ProgramFeedError("accepted record has an invalid forum id")
         uid_raw = item.get("uid")
         uid = uid_raw.strip() if isinstance(uid_raw, str) else ""
         if len(uid) > MAX_UID_CHARS:
             raise ProgramFeedError("accepted record has an overlong uid")
+        if _has_control_chars(uid):
+            raise ProgramFeedError("accepted record has an invalid uid")
         if not forum_id and not uid:
             raise ProgramFeedError("accepted record is missing forum id")
         accepted_rows.append({"item": item, "forum_id": forum_id, "uid": uid})
@@ -418,6 +430,12 @@ def normalize_program(data: dict, stats_cfg: dict) -> dict:
                 if not isinstance(author, dict):
                     raise ProgramFeedError(f"paper {paper_id} has an invalid author")
                 name = _clean_text(author.get("fullname"))
+                if len(name) > MAX_AUTHOR_NAME_CHARS:
+                    raise ProgramFeedError(f"paper {paper_id} author name is too long")
+                if _has_control_chars(name):
+                    raise ProgramFeedError(
+                        f"paper {paper_id} has an invalid author name"
+                    )
                 institution = _clean_text(author.get("institution"))
                 if len(institution) > MAX_AFFILIATION_CHARS:
                     raise ProgramFeedError(f"paper {paper_id} affiliation is too long")

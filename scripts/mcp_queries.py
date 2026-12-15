@@ -1267,18 +1267,19 @@ class ReadOnlyQueries:
                         "AND pi.paper_id = p.paper_id AND pi.institution = ?)"
                     )
                     params.append(institution)
-                rows = [
-                    dict(row)
-                    for row in connection.execute(
-                        "SELECT p.paper_id, p.title, p.field, p.field_group, "
-                        "p.presentation, p.source_url, p.author_count, "
-                        "p.unknown_authors FROM archive_papers p WHERE "
-                        + " AND ".join(clauses)
-                        + " ORDER BY p.paper_id ASC",
-                        params,
-                    )
-                ]
-                version = _digest(rows)
+                total = connection.execute(
+                    "SELECT COUNT(*) FROM archive_papers p WHERE "
+                    + " AND ".join(clauses),
+                    params,
+                ).fetchone()[0]
+                version = _digest(
+                    [
+                        snapshot["snapshot_id"],
+                        snapshot["feed_sha256"],
+                        snapshot["alias_table_sha256"],
+                        total,
+                    ]
+                )
                 scope = [
                     "conference-papers",
                     snapshot_id,
@@ -1287,9 +1288,19 @@ class ReadOnlyQueries:
                     institution,
                     presentation,
                 ]
-                offset = _page(cursor, scope, version, len(rows))
+                offset = _page(cursor, scope, version, total)
                 next_offset = offset + limit
-                page = rows[offset:next_offset]
+                page = [
+                    dict(row)
+                    for row in connection.execute(
+                        "SELECT p.paper_id, p.title, p.field, p.field_group, "
+                        "p.presentation, p.source_url, p.author_count, "
+                        "p.unknown_authors FROM archive_papers p WHERE "
+                        + " AND ".join(clauses)
+                        + " ORDER BY p.paper_id ASC LIMIT ? OFFSET ?",
+                        [*params, limit, offset],
+                    )
+                ]
                 ids = [row["paper_id"] for row in page]
                 institutions_by_paper = {}
                 if ids:
@@ -1321,10 +1332,10 @@ class ReadOnlyQueries:
                 return {
                     **self._conference_meta(snapshot),
                     "papers": papers,
-                    "total": len(rows),
+                    "total": total,
                     "next_cursor": (
                         _cursor(scope, version, next_offset)
-                        if next_offset < len(rows)
+                        if next_offset < total
                         else None
                     ),
                 }

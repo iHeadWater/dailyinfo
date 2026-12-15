@@ -2224,8 +2224,8 @@ PROBES: tuple[Probe, ...] = (
     Probe(
         label="an unchanged rerun rewrites stale conference outputs",
         path="scripts/conference_stats.py",
-        old="                    if not _export_is_current(export_dir, latest):",
-        new="                    if not _export_complete(export_dir):",
+        old="        manifest_snapshot.get(key) == snapshot.get(key)",
+        new="        True",
         test=(
             "tests/test_conference_stats.py"
             "::test_unchanged_rerun_rewrites_exports_and_briefing_for_a_new_store_generation"
@@ -2434,6 +2434,36 @@ PROBES: tuple[Probe, ...] = (
         test=(
             "tests/test_conference_stats.py"
             "::test_unchanged_rerun_self_heals_group_readable_exports"
+        ),
+    ),
+    Probe(
+        label="adversarial paths are neutralized before publication validation",
+        path="scripts/conference_stats.py",
+        old='    text = text.replace("/", "&#47;")',
+        new="    text = text",
+        test=(
+            "tests/test_conference_stats.py"
+            "::test_adversarial_feed_text_does_not_block_publication"
+        ),
+    ),
+    Probe(
+        label="overlong accepted decisions are rejected before presentation parsing",
+        path="scripts/conference_program.py",
+        old="        if len(decision) > MAX_DECISION_CHARS:",
+        new="        if False:",
+        test=(
+            "tests/test_conference_program.py"
+            "::test_normalize_program_rejects_overlong_decision_and_author_name"
+        ),
+    ),
+    Probe(
+        label="the mirror check compares the archive column schema",
+        path="scripts/conference_stats.py",
+        old="                if mirror_columns != source_columns:",
+        new="                if False:",
+        test=(
+            "tests/test_conference_stats.py"
+            "::test_unchanged_rerun_repairs_a_changed_mirror_schema"
         ),
     ),
 )

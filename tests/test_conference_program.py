@@ -491,3 +491,52 @@ def test_normalize_program_bounds_identity_and_url_lengths():
     }
     with pytest.raises(ProgramFeedError, match="forum id"):
         normalize_program(feed, _stats())
+
+
+def test_normalize_program_rejects_overlong_decision_and_author_name():
+    feed = {
+        "results": [
+            _record(
+                "p1",
+                decision="Accept (" + "x" * 600 + ")",
+            )
+        ]
+    }
+    with pytest.raises(ProgramFeedError, match="overlong decision"):
+        normalize_program(feed, _stats())
+
+    feed = {
+        "results": [
+            _record(
+                "p1",
+                authors=[_author(name="n" * 600)],
+            )
+        ]
+    }
+    with pytest.raises(ProgramFeedError, match="author name"):
+        normalize_program(feed, _stats())
+
+
+def test_normalize_program_rejects_control_chars_in_identity():
+    feed = {
+        "results": [
+            _record(
+                "p1",
+                paper_url="",
+                uid="u\nFAKE",
+            )
+        ]
+    }
+    with pytest.raises(ProgramFeedError, match="invalid uid"):
+        normalize_program(feed, _stats())
+
+    feed = {
+        "results": [
+            _record(
+                "p1",
+                paper_url="https://openreview.net/forum?id=bad%0Aid",
+            )
+        ]
+    }
+    with pytest.raises(ProgramFeedError, match="invalid forum id"):
+        normalize_program(feed, _stats())
