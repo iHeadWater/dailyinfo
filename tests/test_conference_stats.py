@@ -1428,3 +1428,36 @@ def test_unchanged_rerun_self_heals_group_readable_exports(tmp_path, monkeypatch
         export_dir / "papers.csv",
     ):
         assert stat.S_IMODE(path.stat().st_mode) == 0o640
+
+
+def test_non_iso_snapshot_date_is_rejected_before_any_write(tmp_path):
+    from paths import CONFERENCE_DIR
+
+    table = _alias_table(tmp_path)
+    now = datetime(2026, 12, 15, 1, 0, tzinfo=timezone.utc)
+    with pytest.raises(ConferenceStatsError, match="YYYY-MM-DD"):
+        stats_module.run_conference_stats(
+            snapshot_date="2026-12-1",
+            source_cfgs=[_source_cfg()],
+            alias_table=table,
+            now=now,
+        )
+    store_path = CONFERENCE_DIR / "conference.sqlite3"
+    if store_path.exists():
+        connection = sqlite3.connect(f"file:{store_path}?mode=ro", uri=True)
+        try:
+            assert (
+                connection.execute("SELECT COUNT(*) FROM archive_snapshots").fetchone()[
+                    0
+                ]
+                == 0
+            )
+        finally:
+            connection.close()
+
+    with pytest.raises(ConferenceStatsError, match="YYYY-MM-DD"):
+        stats_module.publish_conference_briefing(
+            "2026-12-1",
+            source_cfgs={"openreview_neurips_2026": _source_cfg()},
+            alias_table=table,
+        )

@@ -56,6 +56,15 @@ class ConferenceStatsError(RuntimeError):
     """A snapshot cannot be built, validated, rendered or published."""
 
 
+def _validate_snapshot_date(value: Any) -> None:
+    if not isinstance(value, str) or re.fullmatch(r"\d{4}-\d{2}-\d{2}", value) is None:
+        raise ConferenceStatsError("snapshot_date must be YYYY-MM-DD")
+    try:
+        datetime.strptime(value, "%Y-%m-%d")
+    except ValueError:
+        raise ConferenceStatsError("snapshot_date must be YYYY-MM-DD") from None
+
+
 def parse_share(value: Any) -> Fraction:
     try:
         share = Fraction(str(value))
@@ -105,10 +114,7 @@ def build_snapshot(
     source = source_cfg.get("name")
     if not isinstance(source, str) or not source.strip():
         raise ConferenceStatsError("conference source needs a name")
-    try:
-        datetime.strptime(snapshot_date, "%Y-%m-%d")
-    except (TypeError, ValueError):
-        raise ConferenceStatsError("snapshot_date must be YYYY-MM-DD") from None
+    _validate_snapshot_date(snapshot_date)
     stats_cfg = source_cfg.get("stats") or {}
     if not isinstance(stats_cfg, dict):
         raise ConferenceStatsError("stats configuration must be an object")
@@ -1417,10 +1423,7 @@ def publish_conference_briefing(
     from conference_store import ConferenceStore
     from sources_config import load_config
 
-    try:
-        datetime.strptime(snapshot_date, "%Y-%m-%d")
-    except (TypeError, ValueError):
-        raise ConferenceStatsError("snapshot_date must be YYYY-MM-DD") from None
+    _validate_snapshot_date(snapshot_date)
     if alias_table is None:
         alias_table = load_alias_table(
             PROJECT_ROOT / "config" / "institution_aliases.json"
@@ -1761,10 +1764,7 @@ def run_conference_stats(
         raise ConferenceStatsError("now must be timezone-aware")
     local_date = moment.astimezone(ZoneInfo("Asia/Shanghai")).date().isoformat()
     date_value = snapshot_date or local_date
-    try:
-        datetime.strptime(date_value, "%Y-%m-%d")
-    except (TypeError, ValueError):
-        raise ConferenceStatsError("snapshot_date must be YYYY-MM-DD") from None
+    _validate_snapshot_date(date_value)
     if alias_table is None:
         from conference_institutions import load_alias_table
 

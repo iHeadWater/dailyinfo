@@ -2170,16 +2170,8 @@ PROBES: tuple[Probe, ...] = (
     Probe(
         label="conference MCP lists exclude unmapped raw institutions by default",
         path="scripts/mcp_queries.py",
-        old=(
-            '                        "SELECT * FROM archive_institutions WHERE snapshot_id = ? "\n'
-            '                        "AND unmapped = ?",\n'
-            "                        (snapshot_id, 1 if unmapped else 0),\n"
-        ),
-        new=(
-            '                        "SELECT * FROM archive_institutions WHERE snapshot_id = ? "\n'
-            '                        "AND unmapped = ?",\n'
-            "                        (snapshot_id, 0 if unmapped else 1),\n"
-        ),
+        old="                params = [snapshot_id, 1 if unmapped else 0]",
+        new="                params = [snapshot_id, 0 if unmapped else 1]",
         test=(
             "tests/test_mcp_readonly.py"
             "::test_conference_queries_institutions_fields_and_paper_search"
@@ -2454,6 +2446,26 @@ PROBES: tuple[Probe, ...] = (
         test=(
             "tests/test_conference_stats.py"
             "::test_unchanged_rerun_repairs_a_changed_mirror_schema"
+        ),
+    ),
+    Probe(
+        label="conference overview bounds its field payload",
+        path="scripts/mcp_queries.py",
+        old='                        "LIMIT 200",',
+        new='                        "LIMIT 1000",',
+        test=(
+            "tests/test_mcp_readonly.py"
+            "::test_conference_overview_bounds_the_field_payload"
+        ),
+    ),
+    Probe(
+        label="non-ISO snapshot dates are rejected before any store write",
+        path="scripts/conference_stats.py",
+        old='    if not isinstance(value, str) or re.fullmatch(r"\\d{4}-\\d{2}-\\d{2}", value) is None:',
+        new="    if False:",
+        test=(
+            "tests/test_conference_stats.py"
+            "::test_non_iso_snapshot_date_is_rejected_before_any_write"
         ),
     ),
 )

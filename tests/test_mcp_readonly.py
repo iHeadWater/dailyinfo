@@ -4,6 +4,7 @@ from copy import deepcopy
 from datetime import datetime, timezone
 import json
 from pathlib import Path
+import sqlite3
 
 import pytest
 
@@ -696,3 +697,27 @@ def test_conference_queries_reject_a_symlinked_stats_directory(tmp_path):
 
     with pytest.raises(QueryError, match="CONTENT_UNAVAILABLE"):
         queries.conference_overview()
+
+
+def test_conference_overview_bounds_the_field_payload(tmp_path):
+    queries = _conference_queries(tmp_path)
+    mirror = tmp_path / "root" / "conference" / "stats" / "conference_stats.sqlite3"
+    connection = sqlite3.connect(str(mirror))
+    try:
+        snapshot_id = connection.execute(
+            "SELECT snapshot_id FROM archive_snapshots WHERE snapshot_date = ?",
+            ("2026-12-15",),
+        ).fetchone()[0]
+        connection.executemany(
+            "INSERT INTO archive_fields (snapshot_id, field, field_group, papers) "
+            "VALUES (?, ?, 'Extra group', 1)",
+            [(snapshot_id, f"Extra field {number:03d}") for number in range(250)],
+        )
+        connection.commit()
+    finally:
+        connection.close()
+
+    overview = queries.conference_overview()
+
+    assert overview["field_count"] >= 250
+    assert len(overview["fields"]) == 200

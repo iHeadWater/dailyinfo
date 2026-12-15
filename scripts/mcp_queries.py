@@ -710,71 +710,61 @@ class ReadOnlyQueries:
                 "top_fields_dropped": [],
             }
         previous = dict(previous_row)
-        current_ids = {
-            row["paper_id"]
-            for row in connection.execute(
-                "SELECT paper_id FROM archive_papers WHERE snapshot_id = ?",
-                (snapshot["snapshot_id"],),
-            )
-        }
-        previous_ids = {
-            row["paper_id"]
-            for row in connection.execute(
-                "SELECT paper_id FROM archive_papers WHERE snapshot_id = ?",
-                (previous["snapshot_id"],),
-            )
-        }
+        added_papers = connection.execute(
+            "SELECT COUNT(*) FROM archive_papers current "
+            "WHERE current.snapshot_id = ? AND NOT EXISTS ("
+            "SELECT 1 FROM archive_papers prior WHERE prior.snapshot_id = ? "
+            "AND prior.paper_id = current.paper_id)",
+            (snapshot["snapshot_id"], previous["snapshot_id"]),
+        ).fetchone()[0]
+        removed_papers = connection.execute(
+            "SELECT COUNT(*) FROM archive_papers prior "
+            "WHERE prior.snapshot_id = ? AND NOT EXISTS ("
+            "SELECT 1 FROM archive_papers current WHERE current.snapshot_id = ? "
+            "AND current.paper_id = prior.paper_id)",
+            (previous["snapshot_id"], snapshot["snapshot_id"]),
+        ).fetchone()[0]
         previous_institutions = [
-            dict(row)
+            row["institution"]
             for row in connection.execute(
-                "SELECT * FROM archive_institutions WHERE snapshot_id = ? "
-                "AND unmapped = 0 ORDER BY papers DESC, "
-                "CAST(fractional_papers AS REAL) DESC, institution ASC",
+                "SELECT institution FROM archive_institutions "
+                "WHERE snapshot_id = ? AND unmapped = 0 ORDER BY papers DESC, "
+                "CAST(fractional_papers AS REAL) DESC, institution ASC LIMIT 10",
                 (previous["snapshot_id"],),
             )
         ]
         previous_fields = [
-            dict(row)
+            row["field"]
             for row in connection.execute(
-                "SELECT field, papers FROM archive_fields WHERE snapshot_id = ? "
-                "ORDER BY papers DESC, field ASC",
+                "SELECT field FROM archive_fields WHERE snapshot_id = ? "
+                "AND field != '未分类' ORDER BY papers DESC, field ASC LIMIT 10",
                 (previous["snapshot_id"],),
             )
         ]
         current_top_institutions = [row["institution"] for row in canonical[:10]]
-        previous_top_institutions = [
-            row["institution"] for row in previous_institutions[:10]
-        ]
         current_top_fields = [
             row["field"] for row in fields if row["field"] != "未分类"
-        ][:10]
-        previous_top_fields = [
-            row["field"] for row in previous_fields if row["field"] != "未分类"
         ][:10]
         return {
             "previous_snapshot_date": previous["snapshot_date"],
             "first_snapshot": False,
-            "added_papers": len(current_ids - previous_ids),
-            "removed_papers": len(previous_ids - current_ids),
+            "added_papers": int(added_papers),
+            "removed_papers": int(removed_papers),
             "top_institutions_entered": [
                 name
                 for name in current_top_institutions
-                if name not in previous_top_institutions
+                if name not in previous_institutions
             ],
             "top_institutions_dropped": [
                 name
-                for name in previous_top_institutions
+                for name in previous_institutions
                 if name not in current_top_institutions
             ],
             "top_fields_entered": [
-                field
-                for field in current_top_fields
-                if field not in previous_top_fields
+                field for field in current_top_fields if field not in previous_fields
             ],
             "top_fields_dropped": [
-                field
-                for field in previous_top_fields
-                if field not in current_top_fields
+                field for field in previous_fields if field not in current_top_fields
             ],
         }
 
@@ -789,77 +779,102 @@ class ReadOnlyQueries:
                     connection, source, snapshot_date
                 )
                 snapshot_id = snapshot["snapshot_id"]
+                connection.create_aggregate("fraction_sum", 1, _FractionSum)
+                field_count = int(
+                    connection.execute(
+                        "SELECT COUNT(*) FROM archive_fields WHERE snapshot_id = ?",
+                        (snapshot_id,),
+                    ).fetchone()[0]
+                )
+                topic_missing_papers = int(
+                    connection.execute(
+                        "SELECT COALESCE(SUM(papers), 0) FROM archive_fields "
+                        "WHERE snapshot_id = ? AND field = '未分类'",
+                        (snapshot_id,),
+                    ).fetchone()[0]
+                )
                 fields = [
                     dict(row)
                     for row in connection.execute(
                         "SELECT field, field_group, papers FROM archive_fields "
-                        "WHERE snapshot_id = ? ORDER BY papers DESC, field ASC",
+                        "WHERE snapshot_id = ? ORDER BY papers DESC, field ASC "
+                        "LIMIT 200",
                         (snapshot_id,),
                     )
                 ]
-                institutions = [
+                field_groups = [
+                    (row["field_group"], int(row["papers"]))
+                    for row in connection.execute(
+                        "SELECT field_group, SUM(papers) AS papers "
+                        "FROM archive_fields WHERE snapshot_id = ? "
+                        "GROUP BY field_group "
+                        "ORDER BY SUM(papers) DESC, field_group ASC LIMIT 200",
+                        (snapshot_id,),
+                    )
+                ]
+                canonical = [
                     dict(row)
                     for row in connection.execute(
-                        "SELECT * FROM archive_institutions WHERE snapshot_id = ?",
+                        "SELECT * FROM archive_institutions WHERE snapshot_id = ? "
+                        "AND unmapped = 0 ORDER BY rank ASC, papers DESC, "
+                        "CAST(fractional_papers AS REAL) DESC, institution ASC "
+                        "LIMIT 10",
                         (snapshot_id,),
                     )
                 ]
-                canonical = [row for row in institutions if not row["unmapped"]]
-                canonical.sort(
-                    key=lambda row: (
-                        row["rank"],
-                        -row["papers"],
-                        -_conf_fraction(row["fractional_papers"]),
-                        row["institution"],
-                    )
-                )
-                unmapped_rows = [row for row in institutions if row["unmapped"]]
-                unmapped_rows.sort(
-                    key=lambda row: (
-                        -row["papers"],
-                        -_conf_fraction(row["fractional_papers"]),
-                        row["institution"],
-                    )
-                )
-                denominator = int(snapshot["denominator_papers"])
-                shares = [
-                    row
+                unmapped_rows = [
+                    dict(row)
                     for row in connection.execute(
-                        "SELECT institution, share FROM archive_paper_institutions "
-                        "WHERE snapshot_id = ?",
+                        "SELECT * FROM archive_institutions WHERE snapshot_id = ? "
+                        "AND unmapped = 1 ORDER BY papers DESC, "
+                        "CAST(fractional_papers AS REAL) DESC, institution ASC "
+                        "LIMIT 10",
                         (snapshot_id,),
                     )
                 ]
-                flags = {
-                    row["institution"]: bool(row["unmapped"]) for row in institutions
+                counts = {
+                    bool(row["unmapped"]): int(row["count"])
+                    for row in connection.execute(
+                        "SELECT unmapped, COUNT(*) AS count "
+                        "FROM archive_institutions WHERE snapshot_id = ? "
+                        "GROUP BY unmapped",
+                        (snapshot_id,),
+                    )
                 }
-                sectors_by_institution = {
-                    row["institution"]: row["sector"] for row in canonical
+                canonical_count = counts.get(False, 0)
+                unmapped_count = counts.get(True, 0)
+                denominator = int(snapshot["denominator_papers"])
+                total_by_flag = {
+                    bool(row["unmapped"]): _conf_fraction(row["total"])
+                    for row in connection.execute(
+                        "SELECT i.unmapped AS unmapped, "
+                        "fraction_sum(pi.share) AS total "
+                        "FROM archive_paper_institutions pi JOIN "
+                        "archive_institutions i ON i.snapshot_id = pi.snapshot_id "
+                        "AND i.institution = pi.institution "
+                        "WHERE pi.snapshot_id = ? GROUP BY i.unmapped",
+                        (snapshot_id,),
+                    )
                 }
-                canonical_fractional = Fraction(0)
-                unmapped_fractional = Fraction(0)
-                sector_fractional = {}
-                for row in shares:
-                    share = _conf_fraction(row["share"])
-                    if flags.get(row["institution"], False):
-                        unmapped_fractional += share
-                    else:
-                        canonical_fractional += share
-                        sector = sectors_by_institution.get(row["institution"], "")
-                        if sector:
-                            sector_fractional[sector] = (
-                                sector_fractional.get(sector, Fraction(0)) + share
-                            )
+                canonical_fractional = total_by_flag.get(False, Fraction(0))
+                unmapped_fractional = total_by_flag.get(True, Fraction(0))
+                sector_fractional = {
+                    row["sector"]: _conf_fraction(row["total"])
+                    for row in connection.execute(
+                        "SELECT i.sector AS sector, "
+                        "fraction_sum(pi.share) AS total "
+                        "FROM archive_paper_institutions pi JOIN "
+                        "archive_institutions i ON i.snapshot_id = pi.snapshot_id "
+                        "AND i.institution = pi.institution "
+                        "WHERE pi.snapshot_id = ? AND i.unmapped = 0 "
+                        "AND i.sector != '' GROUP BY i.sector",
+                        (snapshot_id,),
+                    )
+                }
                 known_fractional = canonical_fractional + unmapped_fractional
                 if known_fractional > denominator:
                     raise QueryError("CONTENT_UNAVAILABLE")
                 unknown_fractional = Fraction(denominator) - known_fractional
-                field_groups = {}
-                for row in fields:
-                    group = row["field_group"]
-                    field_groups[group] = field_groups.get(group, 0) + int(
-                        row["papers"]
-                    )
                 field_items = [
                     {
                         "field": row["field"],
@@ -875,18 +890,14 @@ class ReadOnlyQueries:
                         "papers": papers,
                         "pct_of_papers": _conf_pct(papers, denominator),
                     }
-                    for group, papers in sorted(
-                        field_groups.items(), key=lambda item: (-item[1], item[0])
-                    )
+                    for group, papers in field_groups
                 ]
                 return {
                     **self._conference_meta(snapshot),
-                    "canonical_institution_count": len(canonical),
-                    "unmapped_institution_count": len(unmapped_rows),
-                    "field_count": len(fields),
-                    "topic_missing_papers": sum(
-                        int(row["papers"]) for row in fields if row["field"] == "未分类"
-                    ),
+                    "canonical_institution_count": canonical_count,
+                    "unmapped_institution_count": unmapped_count,
+                    "field_count": field_count,
+                    "topic_missing_papers": topic_missing_papers,
                     "fractional_totals": {
                         "known": _conf_format(known_fractional),
                         "canonical": _conf_format(canonical_fractional),
@@ -910,7 +921,7 @@ class ReadOnlyQueries:
                         )
                     },
                     "unmapped": {
-                        "institution_count": len(unmapped_rows),
+                        "institution_count": unmapped_count,
                         "fractional": _conf_format(unmapped_fractional),
                         "pct_of_denominator": _conf_share_pct(
                             unmapped_fractional, denominator
@@ -921,7 +932,7 @@ class ReadOnlyQueries:
                                 "papers": int(row["papers"]),
                                 "fractional_papers": row["fractional_papers"],
                             }
-                            for row in unmapped_rows[:10]
+                            for row in unmapped_rows
                         ],
                     },
                     "delta": self._conference_delta(
@@ -956,51 +967,35 @@ class ReadOnlyQueries:
                     connection, source, snapshot_date
                 )
                 snapshot_id = snapshot["snapshot_id"]
-                rows = [
-                    dict(row)
-                    for row in connection.execute(
-                        "SELECT * FROM archive_institutions WHERE snapshot_id = ? "
-                        "AND unmapped = ?",
-                        (snapshot_id, 1 if unmapped else 0),
-                    )
-                ]
+                clauses = ["i.snapshot_id = ?", "i.unmapped = ?"]
+                params = [snapshot_id, 1 if unmapped else 0]
                 if field is not None:
-                    allowed = {
-                        row["institution"]
-                        for row in connection.execute(
-                            "SELECT DISTINCT pi.institution "
-                            "FROM archive_paper_institutions pi JOIN archive_papers p "
-                            "ON p.snapshot_id = pi.snapshot_id "
-                            "AND p.paper_id = pi.paper_id "
-                            "WHERE pi.snapshot_id = ? AND p.field = ?",
-                            (snapshot_id, field),
-                        )
-                    }
-                    rows = [row for row in rows if row["institution"] in allowed]
+                    clauses.append(
+                        "EXISTS (SELECT 1 FROM archive_paper_institutions pi "
+                        "JOIN archive_papers p ON p.snapshot_id = pi.snapshot_id "
+                        "AND p.paper_id = pi.paper_id "
+                        "WHERE pi.snapshot_id = i.snapshot_id "
+                        "AND pi.institution = i.institution AND p.field = ?)"
+                    )
+                    params.append(field)
                 if query is not None:
-                    needle = query.casefold()
-                    rows = [
-                        row for row in rows if needle in row["institution"].casefold()
+                    clauses.append("lower(i.institution) LIKE ? ESCAPE '\\'")
+                    params.append(_conf_like(query.casefold()))
+                where = " AND ".join(clauses)
+                total = int(
+                    connection.execute(
+                        "SELECT COUNT(*) FROM archive_institutions i WHERE " + where,
+                        params,
+                    ).fetchone()[0]
+                )
+                version = _digest(
+                    [
+                        snapshot["snapshot_id"],
+                        snapshot["feed_sha256"],
+                        snapshot["created_ms"],
+                        total,
                     ]
-                if unmapped:
-                    rows.sort(
-                        key=lambda row: (
-                            -row["papers"],
-                            -_conf_fraction(row["fractional_papers"]),
-                            row["institution"],
-                        )
-                    )
-                else:
-                    rows.sort(
-                        key=lambda row: (
-                            row["rank"],
-                            -row["papers"],
-                            -_conf_fraction(row["fractional_papers"]),
-                            row["institution"],
-                        )
-                    )
-                payload = [self._conference_institution_payload(row) for row in rows]
-                version = _digest(payload)
+                )
                 scope = [
                     "conference-institutions",
                     snapshot_id,
@@ -1008,15 +1003,33 @@ class ReadOnlyQueries:
                     field,
                     unmapped,
                 ]
-                offset = _page(cursor, scope, version, len(payload))
+                offset = _page(cursor, scope, version, total)
                 next_offset = offset + limit
+                order = (
+                    "i.papers DESC, CAST(i.fractional_papers AS REAL) DESC, "
+                    "i.institution ASC"
+                    if unmapped
+                    else "i.rank ASC, i.papers DESC, "
+                    "CAST(i.fractional_papers AS REAL) DESC, i.institution ASC"
+                )
+                payload = [
+                    self._conference_institution_payload(row)
+                    for row in connection.execute(
+                        "SELECT i.* FROM archive_institutions i WHERE "
+                        + where
+                        + " ORDER BY "
+                        + order
+                        + " LIMIT ? OFFSET ?",
+                        [*params, limit, offset],
+                    )
+                ]
                 return {
                     **self._conference_meta(snapshot),
-                    "institutions": payload[offset:next_offset],
-                    "total": len(payload),
+                    "institutions": payload,
+                    "total": total,
                     "next_cursor": (
                         _cursor(scope, version, next_offset)
-                        if next_offset < len(payload)
+                        if next_offset < total
                         else None
                     ),
                 }
@@ -1055,7 +1068,7 @@ class ReadOnlyQueries:
                     for item in connection.execute(
                         "SELECT field, papers FROM archive_institution_fields "
                         "WHERE snapshot_id = ? AND institution = ? "
-                        "ORDER BY papers DESC, field ASC",
+                        "ORDER BY papers DESC, field ASC LIMIT 500",
                         (snapshot_id, institution),
                     )
                 ]
@@ -1110,22 +1123,43 @@ class ReadOnlyQueries:
                 )
                 snapshot_id = snapshot["snapshot_id"]
                 denominator = int(snapshot["denominator_papers"])
+                clauses = ["f.snapshot_id = ?"]
+                params = [snapshot_id]
+                if query is not None:
+                    clauses.append(
+                        "(lower(f.field) LIKE ? ESCAPE '\\' "
+                        "OR lower(f.field_group) LIKE ? ESCAPE '\\')"
+                    )
+                    needle = _conf_like(query.casefold())
+                    params.extend([needle, needle])
+                where = " AND ".join(clauses)
+                total = int(
+                    connection.execute(
+                        "SELECT COUNT(*) FROM archive_fields f WHERE " + where,
+                        params,
+                    ).fetchone()[0]
+                )
+                version = _digest(
+                    [
+                        snapshot["snapshot_id"],
+                        snapshot["feed_sha256"],
+                        snapshot["created_ms"],
+                        total,
+                    ]
+                )
+                scope = ["conference-fields", snapshot_id, query]
+                offset = _page(cursor, scope, version, total)
+                next_offset = offset + limit
                 rows = [
                     dict(row)
                     for row in connection.execute(
-                        "SELECT field, field_group, papers FROM archive_fields "
-                        "WHERE snapshot_id = ? ORDER BY papers DESC, field ASC",
-                        (snapshot_id,),
+                        "SELECT f.field, f.field_group, f.papers "
+                        "FROM archive_fields f WHERE "
+                        + where
+                        + " ORDER BY f.papers DESC, f.field ASC LIMIT ? OFFSET ?",
+                        [*params, limit, offset],
                     )
                 ]
-                if query is not None:
-                    needle = query.casefold()
-                    rows = [
-                        row
-                        for row in rows
-                        if needle in row["field"].casefold()
-                        or needle in row["field_group"].casefold()
-                    ]
                 payload = [
                     {
                         "field": row["field"],
@@ -1135,17 +1169,13 @@ class ReadOnlyQueries:
                     }
                     for row in rows
                 ]
-                version = _digest(payload)
-                scope = ["conference-fields", snapshot_id, query]
-                offset = _page(cursor, scope, version, len(payload))
-                next_offset = offset + limit
                 return {
                     **self._conference_meta(snapshot),
-                    "fields": payload[offset:next_offset],
-                    "total": len(payload),
+                    "fields": payload,
+                    "total": total,
                     "next_cursor": (
                         _cursor(scope, version, next_offset)
-                        if next_offset < len(payload)
+                        if next_offset < total
                         else None
                     ),
                 }
@@ -1277,6 +1307,7 @@ class ReadOnlyQueries:
                         snapshot["snapshot_id"],
                         snapshot["feed_sha256"],
                         snapshot["alias_table_sha256"],
+                        snapshot["created_ms"],
                         total,
                     ]
                 )
@@ -1376,6 +1407,20 @@ def _conf_pct(count, denominator):
 
 def _conf_share_pct(share, denominator):
     return _conf_format(Fraction(share * 100, denominator), 2)
+
+
+class _FractionSum:
+    """SQLite aggregate keeping exact fractional sums without materializing rows."""
+
+    def __init__(self):
+        self.value = Fraction(0)
+
+    def step(self, value):
+        if value is not None:
+            self.value += _conf_fraction(value)
+
+    def finalize(self):
+        return f"{self.value.numerator}/{self.value.denominator}"
 
 
 def _conf_like(value):
