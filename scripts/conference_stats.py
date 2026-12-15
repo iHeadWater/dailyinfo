@@ -22,6 +22,7 @@ import os
 from pathlib import Path
 import re
 import sqlite3
+import stat
 import tempfile
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -583,8 +584,8 @@ def _cell(value: Any) -> str:
     text = text.replace("[", "\\[").replace("]", "\\]")
     text = text.replace("`", "\\`").replace("|", "\\|")
     text = text.replace("&", "&amp;").replace("<", "&lt;")
-    # Neutralize scheme syntax so an untrusted field cannot become a
-    # GFM/remark autolink; entities render as the original colon.
+    # Defense in depth: entities alone do NOT stop GFM autolinks; the U+200B
+    # barriers above are the actual break, and entities keep raw syntax inert.
     return text.replace(":", "&#58;")
 
 
@@ -1505,6 +1506,44 @@ def _export_complete(export_dir: Path) -> bool:
     )
 
 
+def _export_is_current(export_dir: Path, snapshot: dict) -> bool:
+    if not _export_complete(export_dir):
+        return False
+    try:
+        manifest = json.loads(
+            (export_dir / "manifest.json").read_text(encoding="utf-8")
+        )
+    except (OSError, ValueError):
+        return False
+    if not isinstance(manifest, dict):
+        return False
+    manifest_snapshot = manifest.get("snapshot")
+    if not isinstance(manifest_snapshot, dict):
+        return False
+    return all(
+        manifest_snapshot.get(key) == snapshot.get(key)
+        for key in (
+            "snapshot_id",
+            "source",
+            "display_name",
+            "snapshot_date",
+            "track",
+            "program_url",
+            "provider",
+            "feed_sha256",
+            "fetched_at_ms",
+            "denominator_papers",
+            "record_count",
+            "duplicate_records",
+            "field_source",
+            "alias_table_version",
+            "alias_table_sha256",
+            "status",
+            "created_ms",
+        )
+    )
+
+
 def _briefing_has_source_item(snapshot_date: str, source: str) -> bool:
     from publication import PublicationStore
 
@@ -1521,10 +1560,24 @@ def _mirror_is_current(mirror_path: Path, store) -> bool:
     if mirror_path.is_symlink() or not mirror_path.is_file():
         return False
     try:
+        if os.environ.get("DAILYINFO_PUBLICATION_GROUP_READ") == "1":
+            info = mirror_path.stat()
+            if not stat.S_IMODE(info.st_mode) & stat.S_IRGRP:
+                return False
+            if info.st_gid != mirror_path.parent.stat().st_gid:
+                return False
         connection = sqlite3.connect(
             f"{mirror_path.resolve().as_uri()}?mode=ro", uri=True
         )
         try:
+            tables = {
+                row[0]
+                for row in connection.execute(
+                    "SELECT name FROM sqlite_master WHERE type = 'table'"
+                )
+            }
+            if tables != set(ARCHIVE_TABLE_NAMES):
+                return False
             rows = connection.execute(
                 "SELECT snapshot_id, feed_sha256, fetched_at_ms, "
                 "denominator_papers, alias_table_sha256 FROM archive_snapshots"
@@ -1612,6 +1665,14 @@ def run_conference_stats(
     results: list[dict] = []
     failures: list[str] = []
     now_ms = int(moment.timestamp() * 1000)
+    publish_candidates = (
+        publish_source_cfgs if publish_source_cfgs is not None else candidates
+    )
+    all_source_cfgs = {
+        item["name"]: item
+        for item in publish_candidates
+        if isinstance(item.get("name"), str)
+    }
     store = ConferenceStore(CONFERENCE_DIR / "conference.sqlite3")
     updated = False
     needs_mirror = False
@@ -1636,7 +1697,7 @@ def run_conference_stats(
                 if unchanged:
                     repairs: list[str] = []
                     export_dir = CONFERENCE_STATS_DIR / name / latest["snapshot_date"]
-                    if not _export_complete(export_dir):
+                    if not _export_is_current(export_dir, latest):
                         loaded = store.load_archive_snapshot(latest["snapshot_id"])
                         if loaded is None:
                             raise ConferenceStatsError("archive snapshot disappeared")
@@ -1730,17 +1791,15 @@ def run_conference_stats(
                 failures.append(f"{name}: {message}")
                 logger.error("conference stats %s failed: %s", name, message)
                 results.append({"source": name, "status": "failed", "reason": message})
+        # An unchanged feed still repairs stale or missing exports/briefings:
+        # a same-date rebuild may have replaced the snapshot and then failed
+        # before its outputs were written, leaving an older generation behind.
+        publish_dates.update(
+            {row["snapshot_date"] for row in store.list_archive_snapshots()}
+        )
     finally:
         store.close()
 
-    publish_candidates = (
-        publish_source_cfgs if publish_source_cfgs is not None else candidates
-    )
-    all_source_cfgs = {
-        item["name"]: item
-        for item in publish_candidates
-        if isinstance(item.get("name"), str)
-    }
     if updated or needs_mirror:
         try:
             export_readonly_mirror(

@@ -36,6 +36,9 @@ MAX_AUTHORS_PER_PAPER = 2_000
 MAX_TITLE_CHARS = 2_000
 MAX_FIELD_CHARS = 1_024
 MAX_AFFILIATION_CHARS = 1_000
+MAX_UID_CHARS = 512
+MAX_PAPER_URL_CHARS = 2_048
+MAX_FORUM_ID_CHARS = 256
 
 
 class ProgramFeedError(RuntimeError):
@@ -285,7 +288,10 @@ def normalize_program(data: dict, stats_cfg: dict) -> dict:
         paper_url = item.get("paper_url")
         forum_id = ""
         if isinstance(paper_url, str) and paper_url.strip():
-            parsed_url = urlsplit(paper_url.strip())
+            stripped_url = paper_url.strip()
+            if len(stripped_url) > MAX_PAPER_URL_CHARS:
+                raise ProgramFeedError("accepted record has an overlong paper_url")
+            parsed_url = urlsplit(stripped_url)
             if (
                 parsed_url.scheme.lower() not in {"http", "https"}
                 or not parsed_url.netloc
@@ -293,8 +299,16 @@ def normalize_program(data: dict, stats_cfg: dict) -> dict:
                 raise ProgramFeedError("accepted record has an invalid paper_url")
             ids = parse_qs(parsed_url.query).get("id") or []
             forum_id = ids[0].strip() if ids else ""
+            if len(forum_id) > MAX_FORUM_ID_CHARS:
+                raise ProgramFeedError("accepted record has an overlong forum id")
+            if not forum_id:
+                raise ProgramFeedError(
+                    "accepted record is missing forum id in paper_url"
+                )
         uid_raw = item.get("uid")
         uid = uid_raw.strip() if isinstance(uid_raw, str) else ""
+        if len(uid) > MAX_UID_CHARS:
+            raise ProgramFeedError("accepted record has an overlong uid")
         if not forum_id and not uid:
             raise ProgramFeedError("accepted record is missing forum id")
         accepted_rows.append({"item": item, "forum_id": forum_id, "uid": uid})

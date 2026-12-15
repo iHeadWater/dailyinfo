@@ -217,6 +217,22 @@ def test_uid_only_accepted_record_uses_the_uid_as_its_identifier():
     assert paper["source_url"] == ""
 
 
+def test_present_paper_url_without_an_id_does_not_fall_back_to_uid():
+    feed = {
+        "results": [
+            _record(
+                "ignored",
+                title="Bad URL",
+                paper_url="https://example.com/paper",
+                uid="abcdef123456",
+            )
+        ]
+    }
+
+    with pytest.raises(ProgramFeedError, match="forum id in paper_url"):
+        normalize_program(feed, _stats())
+
+
 def test_normalize_program_rejects_conflicting_duplicate_authors():
     feed = {
         "results": [
@@ -436,4 +452,42 @@ def test_normalize_program_bounds_overlong_text_fields():
         ]
     }
     with pytest.raises(ProgramFeedError, match="title"):
+        normalize_program(feed, _stats())
+
+
+def test_normalize_program_bounds_identity_and_url_lengths():
+    import conference_program
+
+    feed = {
+        "results": [
+            _record(
+                "p1",
+                paper_url="",
+                uid="u" * (conference_program.MAX_UID_CHARS + 1),
+            )
+        ]
+    }
+    with pytest.raises(ProgramFeedError, match="uid"):
+        normalize_program(feed, _stats())
+
+    feed = {
+        "results": [
+            _record(
+                "p1",
+                paper_url="https://openreview.net/forum?id="
+                + "x" * (conference_program.MAX_PAPER_URL_CHARS + 1),
+            )
+        ]
+    }
+    with pytest.raises(ProgramFeedError, match="paper_url"):
+        normalize_program(feed, _stats())
+
+    feed = {
+        "results": [
+            _record(
+                "x" * (conference_program.MAX_FORUM_ID_CHARS + 1),
+            )
+        ]
+    }
+    with pytest.raises(ProgramFeedError, match="forum id"):
         normalize_program(feed, _stats())

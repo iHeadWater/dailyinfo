@@ -1116,3 +1116,146 @@ def test_unchanged_rerun_repairs_an_earlier_missing_briefing(tmp_path, monkeypat
 
     assert result[0]["status"] == "skipped"
     assert PublicationStore().load_bundle("conference-2026-12-14")
+
+
+def test_unchanged_rerun_rewrites_exports_and_briefing_for_a_new_store_generation(
+    tmp_path, monkeypatch
+):
+    from paths import CONFERENCE_DIR, CONFERENCE_STATS_DIR
+
+    table = _alias_table(tmp_path)
+    now = datetime(2026, 12, 15, 1, 0, tzinfo=timezone.utc)
+    program_a = _program()
+    program_b = _program_from_records(
+        [
+            _record(
+                "p2",
+                title="Paper Two",
+                authors=[_author("THU"), _author("Some Unknown Lab")],
+            )
+        ]
+    )
+    current = {"program": program_a}
+    monkeypatch.setattr(stats_module, "load_program", lambda cfg: current["program"])
+    stats_module.run_conference_stats(
+        snapshot_date="2026-12-15",
+        source_cfgs=[_source_cfg()],
+        alias_table=table,
+        now=now,
+    )
+    built_b = _build(tmp_path, program=program_b)
+    store = ConferenceStore(CONFERENCE_DIR / "conference.sqlite3")
+    store.save_archive_snapshot(
+        built_b["snapshot"],
+        papers=built_b["papers"],
+        paper_institutions=built_b["paper_institutions"],
+        institutions=built_b["institutions"],
+        institution_fields=built_b["institution_fields"],
+        fields=built_b["fields"],
+        aliases=built_b["aliases"],
+    )
+    store.close()
+    current["program"] = program_b
+    export_dir = CONFERENCE_STATS_DIR / "openreview_neurips_2026" / "2026-12-15"
+    old_manifest = json.loads(
+        (export_dir / "manifest.json").read_text(encoding="utf-8")
+    )
+    assert old_manifest["snapshot"]["feed_sha256"] == program_a["feed_sha256"]
+
+    result = stats_module.run_conference_stats(
+        snapshot_date="2026-12-15",
+        source_cfgs=[_source_cfg()],
+        alias_table=table,
+        now=now,
+    )
+
+    assert result[0]["status"] == "skipped"
+    manifest = json.loads((export_dir / "manifest.json").read_text(encoding="utf-8"))
+    assert manifest["snapshot"]["feed_sha256"] == program_b["feed_sha256"]
+    with (export_dir / "papers.csv").open(newline="", encoding="utf-8") as handle:
+        assert len(list(csv.DictReader(handle))) == 1
+    body = PublicationStore().load_bundle("conference-2026-12-15").briefing.body
+    assert "主会共 1 篇" in body
+    mirror = CONFERENCE_STATS_DIR / "conference_stats.sqlite3"
+    connection = sqlite3.connect(f"file:{mirror}?mode=ro", uri=True)
+    try:
+        assert (
+            connection.execute("SELECT feed_sha256 FROM archive_snapshots").fetchone()[
+                0
+            ]
+            == program_b["feed_sha256"]
+        )
+    finally:
+        connection.close()
+
+
+def test_unchanged_rerun_repairs_a_non_latest_missing_briefing(tmp_path, monkeypatch):
+    table = _alias_table(tmp_path)
+    monkeypatch.setattr(stats_module, "load_program", lambda cfg: _program())
+    now = datetime(2026, 12, 15, 1, 0, tzinfo=timezone.utc)
+    for snapshot_date in ("2026-12-14", "2026-12-15"):
+        _save_built(tmp_path, _build(tmp_path, snapshot_date=snapshot_date))
+
+    result = stats_module.run_conference_stats(
+        snapshot_date="2026-12-15",
+        source_cfgs=[_source_cfg()],
+        alias_table=table,
+        now=now,
+    )
+
+    assert result[0]["status"] == "skipped"
+    assert PublicationStore().load_bundle("conference-2026-12-14")
+    assert PublicationStore().load_bundle("conference-2026-12-15")
+
+
+def test_unchanged_rerun_self_heals_group_readable_mirror(tmp_path, monkeypatch):
+    from paths import CONFERENCE_STATS_DIR
+
+    table = _alias_table(tmp_path)
+    monkeypatch.setattr(stats_module, "load_program", lambda cfg: _program())
+    now = datetime(2026, 12, 15, 1, 0, tzinfo=timezone.utc)
+    monkeypatch.delenv("DAILYINFO_PUBLICATION_GROUP_READ", raising=False)
+    stats_module.run_conference_stats(
+        snapshot_date="2026-12-15",
+        source_cfgs=[_source_cfg()],
+        alias_table=table,
+        now=now,
+    )
+    mirror = CONFERENCE_STATS_DIR / "conference_stats.sqlite3"
+    assert stat.S_IMODE(mirror.stat().st_mode) == 0o600
+
+    monkeypatch.setenv("DAILYINFO_PUBLICATION_GROUP_READ", "1")
+    result = stats_module.run_conference_stats(
+        snapshot_date="2026-12-15",
+        source_cfgs=[_source_cfg()],
+        alias_table=table,
+        now=now,
+    )
+
+    assert result[0]["status"] == "skipped"
+    assert "mirror" in result[0]["reason"]
+    assert stat.S_IMODE(mirror.stat().st_mode) == 0o640
+
+    connection = sqlite3.connect(str(mirror))
+    try:
+        connection.execute("DROP TABLE archive_aliases")
+        connection.commit()
+    finally:
+        connection.close()
+    result = stats_module.run_conference_stats(
+        snapshot_date="2026-12-15",
+        source_cfgs=[_source_cfg()],
+        alias_table=table,
+        now=now,
+    )
+    assert result[0]["status"] == "skipped"
+    connection = sqlite3.connect(f"file:{mirror}?mode=ro", uri=True)
+    try:
+        assert (
+            connection.execute(
+                "SELECT COUNT(*) FROM sqlite_master WHERE name = 'archive_aliases'"
+            ).fetchone()[0]
+            == 1
+        )
+    finally:
+        connection.close()

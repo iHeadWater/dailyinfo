@@ -2222,13 +2222,13 @@ PROBES: tuple[Probe, ...] = (
         ),
     ),
     Probe(
-        label="an unchanged rerun repairs missing conference outputs",
+        label="an unchanged rerun rewrites stale conference outputs",
         path="scripts/conference_stats.py",
-        old="                    if not _export_complete(export_dir):",
-        new="                    if False:",
+        old="                    if not _export_is_current(export_dir, latest):",
+        new="                    if not _export_complete(export_dir):",
         test=(
             "tests/test_conference_stats.py"
-            "::test_unchanged_rerun_repairs_outputs_after_a_partial_failure"
+            "::test_unchanged_rerun_rewrites_exports_and_briefing_for_a_new_store_generation"
         ),
     ),
     Probe(
@@ -2304,11 +2304,21 @@ PROBES: tuple[Probe, ...] = (
     Probe(
         label="an unchanged rerun publishes a repaired earlier briefing date",
         path="scripts/conference_stats.py",
-        old='                        publish_dates.add(latest["snapshot_date"])',
-        new="                        publish_dates.add(date_value)",
+        old='            {row["snapshot_date"] for row in store.list_archive_snapshots()}',
+        new="            {date_value}",
         test=(
             "tests/test_conference_stats.py"
-            "::test_unchanged_rerun_repairs_an_earlier_missing_briefing"
+            "::test_unchanged_rerun_repairs_a_non_latest_missing_briefing"
+        ),
+    ),
+    Probe(
+        label="a present paper_url without an id does not fall back to uid",
+        path="scripts/conference_program.py",
+        old="            if not forum_id:",
+        new="            if False:",
+        test=(
+            "tests/test_conference_program.py"
+            "::test_present_paper_url_without_an_id_does_not_fall_back_to_uid"
         ),
     ),
     Probe(
@@ -2358,6 +2368,36 @@ PROBES: tuple[Probe, ...] = (
         test=(
             "tests/test_conference_stats.py"
             "::test_export_neutralizes_formula_payloads_at_the_file_boundary"
+        ),
+    ),
+    Probe(
+        label="overlong uid values are rejected",
+        path="scripts/conference_program.py",
+        old="        if len(uid) > MAX_UID_CHARS:",
+        new="        if False:",
+        test=(
+            "tests/test_conference_program.py"
+            "::test_normalize_program_bounds_identity_and_url_lengths"
+        ),
+    ),
+    Probe(
+        label="the mirror check notices group-read permission loss",
+        path="scripts/conference_stats.py",
+        old="            if not stat.S_IMODE(info.st_mode) & stat.S_IRGRP:",
+        new="            if False:",
+        test=(
+            "tests/test_conference_stats.py"
+            "::test_unchanged_rerun_self_heals_group_readable_mirror"
+        ),
+    ),
+    Probe(
+        label="the mirror check notices a missing archive table",
+        path="scripts/conference_stats.py",
+        old="            if tables != set(ARCHIVE_TABLE_NAMES):",
+        new="            if False:",
+        test=(
+            "tests/test_conference_stats.py"
+            "::test_unchanged_rerun_self_heals_group_readable_mirror"
         ),
     ),
 )
