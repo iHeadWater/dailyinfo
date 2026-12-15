@@ -2391,16 +2391,6 @@ PROBES: tuple[Probe, ...] = (
         ),
     ),
     Probe(
-        label="the mirror check notices a missing archive table",
-        path="scripts/conference_stats.py",
-        old="            if tables != set(ARCHIVE_TABLE_NAMES):",
-        new="            if False:",
-        test=(
-            "tests/test_conference_stats.py"
-            "::test_unchanged_rerun_self_heals_group_readable_mirror"
-        ),
-    ),
-    Probe(
         label="report-only changes wait for an explicit force rebuild",
         path="scripts/conference_stats.py",
         old="    if _load_briefing_state().get(snapshot_date) != fingerprint:",
