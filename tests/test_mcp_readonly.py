@@ -721,3 +721,27 @@ def test_conference_overview_bounds_the_field_payload(tmp_path):
 
     assert overview["field_count"] >= 250
     assert len(overview["fields"]) == 200
+
+
+def test_conference_field_query_is_unicode_case_insensitive(tmp_path):
+    queries = _conference_queries(tmp_path)
+    mirror = tmp_path / "root" / "conference" / "stats" / "conference_stats.sqlite3"
+    connection = sqlite3.connect(str(mirror))
+    try:
+        snapshot_id = connection.execute(
+            "SELECT snapshot_id FROM archive_snapshots WHERE snapshot_date = ?",
+            ("2026-12-15",),
+        ).fetchone()[0]
+        connection.execute(
+            "INSERT INTO archive_fields (snapshot_id, field, field_group, papers) "
+            "VALUES (?, 'École Normale', 'Éducation', 1)",
+            (snapshot_id,),
+        )
+        connection.commit()
+    finally:
+        connection.close()
+
+    result = queries.list_conference_fields(query="école")
+
+    assert result["total"] == 1
+    assert result["fields"][0]["field"] == "École Normale"

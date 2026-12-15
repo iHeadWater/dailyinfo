@@ -967,6 +967,7 @@ class ReadOnlyQueries:
                     connection, source, snapshot_date
                 )
                 snapshot_id = snapshot["snapshot_id"]
+                connection.create_function("casefold", 1, _conf_casefold)
                 clauses = ["i.snapshot_id = ?", "i.unmapped = ?"]
                 params = [snapshot_id, 1 if unmapped else 0]
                 if field is not None:
@@ -979,7 +980,7 @@ class ReadOnlyQueries:
                     )
                     params.append(field)
                 if query is not None:
-                    clauses.append("lower(i.institution) LIKE ? ESCAPE '\\'")
+                    clauses.append("casefold(i.institution) LIKE ? ESCAPE '\\'")
                     params.append(_conf_like(query.casefold()))
                 where = " AND ".join(clauses)
                 total = int(
@@ -1123,12 +1124,13 @@ class ReadOnlyQueries:
                 )
                 snapshot_id = snapshot["snapshot_id"]
                 denominator = int(snapshot["denominator_papers"])
+                connection.create_function("casefold", 1, _conf_casefold)
                 clauses = ["f.snapshot_id = ?"]
                 params = [snapshot_id]
                 if query is not None:
                     clauses.append(
-                        "(lower(f.field) LIKE ? ESCAPE '\\' "
-                        "OR lower(f.field_group) LIKE ? ESCAPE '\\')"
+                        "(casefold(f.field) LIKE ? ESCAPE '\\' "
+                        "OR casefold(f.field_group) LIKE ? ESCAPE '\\')"
                     )
                     needle = _conf_like(query.casefold())
                     params.extend([needle, needle])
@@ -1372,6 +1374,10 @@ class ReadOnlyQueries:
                 }
 
         return self._consistent(read)
+
+
+def _conf_casefold(value):
+    return value.casefold() if isinstance(value, str) else ""
 
 
 def _conf_text(value, name, *, maximum=256):

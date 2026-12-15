@@ -2468,6 +2468,16 @@ PROBES: tuple[Probe, ...] = (
             "::test_non_iso_snapshot_date_is_rejected_before_any_write"
         ),
     ),
+    Probe(
+        label="conference field search folds Unicode case",
+        path="scripts/mcp_queries.py",
+        old="                        \"(casefold(f.field) LIKE ? ESCAPE '\\\\' \"",
+        new="                        \"(lower(f.field) LIKE ? ESCAPE '\\\\' \"",
+        test=(
+            "tests/test_mcp_readonly.py"
+            "::test_conference_field_query_is_unicode_case_insensitive"
+        ),
+    ),
 )
 
 
