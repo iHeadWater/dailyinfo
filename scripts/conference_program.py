@@ -33,6 +33,9 @@ _DEFAULT_EVENTTYPES = {"oral": "oral", "spotlight": "spotlight", "poster": "post
 _DEFAULT_PRIORITY = ("oral", "spotlight", "poster")
 MAX_PROGRAM_RECORDS = 200_000
 MAX_AUTHORS_PER_PAPER = 2_000
+MAX_TITLE_CHARS = 2_000
+MAX_FIELD_CHARS = 1_024
+MAX_AFFILIATION_CHARS = 1_000
 
 
 class ProgramFeedError(RuntimeError):
@@ -316,18 +319,33 @@ def normalize_program(data: dict, stats_cfg: dict) -> dict:
             parents[right_root] = left_root
 
     by_forum: dict[str, int] = {}
-    by_uid: dict[str, int] = {}
     for index, entry in enumerate(accepted_rows):
         if entry["forum_id"]:
             if entry["forum_id"] in by_forum:
                 union(index, by_forum[entry["forum_id"]])
             else:
                 by_forum[entry["forum_id"]] = index
+    by_uid: dict[str, list[int]] = {}
+    for index, entry in enumerate(accepted_rows):
         if entry["uid"]:
-            if entry["uid"] in by_uid:
-                union(index, by_uid[entry["uid"]])
-            else:
-                by_uid[entry["uid"]] = index
+            by_uid.setdefault(entry["uid"], []).append(index)
+    for indices in by_uid.values():
+        distinct_forums = {
+            accepted_rows[index]["forum_id"]
+            for index in indices
+            if accepted_rows[index]["forum_id"]
+        }
+        if len(distinct_forums) > 1:
+            # A uid collision across different forum papers: keep those papers
+            # separate; only rows without any forum id may group by uid.
+            missing = [
+                index for index in indices if not accepted_rows[index]["forum_id"]
+            ]
+            for other in missing[1:]:
+                union(missing[0], other)
+            continue
+        for other in indices[1:]:
+            union(indices[0], other)
     grouped: dict[int, list[dict]] = {}
     for index, entry in enumerate(accepted_rows):
         grouped.setdefault(find(index), []).append(entry)
@@ -360,10 +378,14 @@ def normalize_program(data: dict, stats_cfg: dict) -> dict:
             title = _clean_text(row.get("name"))
             if not title:
                 title = _clean_text(row.get("title"))
+            if len(title) > MAX_TITLE_CHARS:
+                raise ProgramFeedError(f"paper {paper_id} title is too long")
             if title:
                 titles.append(title)
             raw_topic = row.get("topic")
             topic = raw_topic.strip() if isinstance(raw_topic, str) else ""
+            if len(topic) > MAX_FIELD_CHARS:
+                raise ProgramFeedError(f"paper {paper_id} topic is too long")
             if topic and topic.casefold() != "none":
                 event_label = _eventtype_label(
                     row.get("eventtype"), eventtypes, priority
@@ -383,6 +405,8 @@ def normalize_program(data: dict, stats_cfg: dict) -> dict:
                     raise ProgramFeedError(f"paper {paper_id} has an invalid author")
                 name = _clean_text(author.get("fullname"))
                 institution = _clean_text(author.get("institution"))
+                if len(institution) > MAX_AFFILIATION_CHARS:
+                    raise ProgramFeedError(f"paper {paper_id} affiliation is too long")
                 affiliations.append([institution] if institution else [])
                 signature.append((name, institution))
             if signature:

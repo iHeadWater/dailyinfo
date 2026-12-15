@@ -2481,6 +2481,7 @@ def run_pipeline_conference() -> int:
 
     cfg, defaults, _templates = _load_sources()
     sources = _conference_sources(cfg)
+    all_conference_sources = _filter_sources(cfg, "conference", "api")
     if not sources:
         log("=== Pipeline 6: Conference Papers ===")
         log("  no enabled conference sources")
@@ -2551,7 +2552,10 @@ def run_pipeline_conference() -> int:
         from conference_stats import run_conference_stats
 
         try:
-            results = run_conference_stats(source_cfgs=stats_sources)
+            results = run_conference_stats(
+                source_cfgs=stats_sources,
+                publish_source_cfgs=all_conference_sources,
+            )
             for result in results:
                 detail = result.get("snapshot_id") or result.get("reason") or ""
                 log(

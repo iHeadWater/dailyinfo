@@ -2132,11 +2132,18 @@ def test_run_pipeline_conference_runs_stats_without_credentials(monkeypatch):
                 "type": "api",
                 "enabled": True,
                 "stats": {"enabled": True},
-            }
+            },
+            {
+                "name": "openreview_icml_2026",
+                "category": "conference",
+                "type": "api",
+                "enabled": True,
+                "stats": {"enabled": True},
+            },
         ]
     }
     monkeypatch.setattr(rp, "_load_sources", lambda: (cfg, {}, {}))
-    monkeypatch.setattr(rp, "SOURCE_FILTER", set())
+    monkeypatch.setattr(rp, "SOURCE_FILTER", {"openreview_neurips_2026"})
     monkeypatch.setattr(rp, "_conference_credentials_present", lambda: False)
     calls = []
     monkeypatch.setattr(
@@ -2155,6 +2162,10 @@ def test_run_pipeline_conference_runs_stats_without_credentials(monkeypatch):
     assert rp.run_pipeline_conference() == 0
     assert calls and [item["name"] for item in calls[0]["source_cfgs"]] == [
         "openreview_neurips_2026"
+    ]
+    assert [item["name"] for item in calls[0]["publish_source_cfgs"]] == [
+        "openreview_neurips_2026",
+        "openreview_icml_2026",
     ]
 
 

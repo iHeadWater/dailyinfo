@@ -20,6 +20,7 @@ import json
 import logging
 import os
 from pathlib import Path
+import re
 import sqlite3
 import tempfile
 from typing import Any
@@ -572,6 +573,12 @@ def resolve_watchlist(
 
 def _cell(value: Any) -> str:
     text = str(value).replace("\r", " ").replace("\n", " ").strip()
+    # Break GFM autolink literals without changing their rendered appearance.
+    # Escaping only Markdown/HTML syntax still leaves www./scheme/email text
+    # auto-linked by the Web renderer.
+    text = text.replace("://", ":\u200b//")
+    text = re.sub(r"(?i)www\.", lambda match: match.group(0)[:-1] + "\u200b.", text)
+    text = text.replace("@", "@\u200b")
     text = text.replace("\\", "\\\\")
     text = text.replace("[", "\\[").replace("]", "\\]")
     text = text.replace("`", "\\`").replace("|", "\\|")
@@ -1098,6 +1105,8 @@ def _atomic_write_text(path: Path, text: str) -> None:
         with os.fdopen(descriptor, "w", encoding="utf-8", newline="") as handle:
             handle.write(text)
             handle.flush()
+            if os.environ.get("DAILYINFO_PUBLICATION_GROUP_READ") == "1":
+                os.fchmod(handle.fileno(), 0o640)
             os.fsync(handle.fileno())
         os.replace(temp_path, path)
     except BaseException:
@@ -1218,6 +1227,8 @@ def export_readonly_mirror(source_path: str | Path, mirror_path: str | Path) -> 
         descriptor, temp_name = tempfile.mkstemp(
             prefix=f".{mirror.name}.", suffix=".tmp", dir=mirror.parent
         )
+        if os.environ.get("DAILYINFO_PUBLICATION_GROUP_READ") == "1":
+            os.fchmod(descriptor, 0o640)
         os.close(descriptor)
         temp_path = Path(temp_name)
         try:
@@ -1506,6 +1517,35 @@ def _briefing_has_source_item(snapshot_date: str, source: str) -> bool:
     return any(item.id == f"{source}-stats-{snapshot_date}" for item in bundle.items)
 
 
+def _mirror_is_current(mirror_path: Path, store) -> bool:
+    if mirror_path.is_symlink() or not mirror_path.is_file():
+        return False
+    try:
+        connection = sqlite3.connect(
+            f"{mirror_path.resolve().as_uri()}?mode=ro", uri=True
+        )
+        try:
+            rows = connection.execute(
+                "SELECT snapshot_id, feed_sha256, fetched_at_ms, "
+                "denominator_papers, alias_table_sha256 FROM archive_snapshots"
+            ).fetchall()
+        finally:
+            connection.close()
+    except (OSError, sqlite3.Error):
+        return False
+    expected = {
+        (
+            row["snapshot_id"],
+            row["feed_sha256"],
+            row["fetched_at_ms"],
+            row["denominator_papers"],
+            row["alias_table_sha256"],
+        )
+        for row in store.list_archive_snapshots()
+    }
+    return set(rows) == expected
+
+
 def run_conference_stats(
     *,
     source: str | None = None,
@@ -1513,6 +1553,7 @@ def run_conference_stats(
     force: bool = False,
     now: datetime | None = None,
     source_cfgs: list[dict] | None = None,
+    publish_source_cfgs: list[dict] | None = None,
     alias_table: AliasTable | None = None,
 ) -> list[dict]:
     """Build snapshots for enabled conference statistics sources."""
@@ -1574,7 +1615,7 @@ def run_conference_stats(
     store = ConferenceStore(CONFERENCE_DIR / "conference.sqlite3")
     updated = False
     needs_mirror = False
-    needs_publish = False
+    publish_dates: set[str] = set()
     try:
         for source_cfg, report_config in plan:
             name = str(source_cfg.get("name") or "?")
@@ -1614,13 +1655,14 @@ def run_conference_stats(
                             alias_table=alias_table,
                         )
                         repairs.append("export")
-                    if not (
-                        CONFERENCE_STATS_DIR / "conference_stats.sqlite3"
-                    ).is_file():
+                    if not _mirror_is_current(
+                        CONFERENCE_STATS_DIR / "conference_stats.sqlite3",
+                        store,
+                    ):
                         needs_mirror = True
                         repairs.append("mirror")
                     if not _briefing_has_source_item(latest["snapshot_date"], name):
-                        needs_publish = True
+                        publish_dates.add(latest["snapshot_date"])
                         repairs.append("briefing")
                     reason = "feed and alias table unchanged"
                     if repairs:
@@ -1669,6 +1711,7 @@ def run_conference_stats(
                     alias_table=alias_table,
                 )
                 updated = True
+                publish_dates.add(date_value)
                 results.append(
                     {
                         "source": name,
@@ -1690,8 +1733,13 @@ def run_conference_stats(
     finally:
         store.close()
 
+    publish_candidates = (
+        publish_source_cfgs if publish_source_cfgs is not None else candidates
+    )
     all_source_cfgs = {
-        item["name"]: item for item in candidates if isinstance(item.get("name"), str)
+        item["name"]: item
+        for item in publish_candidates
+        if isinstance(item.get("name"), str)
     }
     if updated or needs_mirror:
         try:
@@ -1701,15 +1749,15 @@ def run_conference_stats(
             )
         except Exception as exc:
             failures.append(f"mirror: {exc}")
-    if updated or needs_publish:
+    for target_date in sorted(publish_dates):
         try:
             publish_conference_briefing(
-                date_value,
+                target_date,
                 source_cfgs=all_source_cfgs,
                 alias_table=alias_table,
             )
         except Exception as exc:
-            failures.append(f"publication: {exc}")
+            failures.append(f"publication {target_date}: {exc}")
     if failures:
         raise ConferenceStatsError(
             "conference statistics failed: " + "; ".join(failures)

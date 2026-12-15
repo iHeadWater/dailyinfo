@@ -195,6 +195,16 @@ def test_bootstrap_script_prepares_the_bind_mounts() -> None:
     assert path.stat().st_mode & 0o111
     for directory in ("freshrss/data", "publications", "deliveries", "state"):
         assert directory in text
+    assert "$root/conference/stats" in text
+    group_read_lines = [
+        line for line in text.splitlines() if line.startswith("chgrp -R 10001")
+    ]
+    assert group_read_lines
+    assert '"$root/conference/stats"' in group_read_lines[0]
+    assert any(
+        line.startswith("chmod -R g+rX") and "$root/conference/stats" in line
+        for line in text.splitlines()
+    )
 
 
 def test_compose_entrypoint_includes_both_stacks() -> None:

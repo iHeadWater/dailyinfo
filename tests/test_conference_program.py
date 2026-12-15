@@ -237,6 +237,23 @@ def test_normalize_program_rejects_conflicting_duplicate_authors():
         normalize_program(feed, _stats())
 
 
+def test_same_uid_with_different_forum_ids_is_not_merged():
+    feed = {
+        "results": [
+            _record("forum-one", title="Paper One", uid="shared-uid"),
+            _record("forum-two", title="Paper Two", uid="shared-uid"),
+        ]
+    }
+
+    result = normalize_program(feed, _stats())
+
+    assert result["denominator_papers"] == 2
+    assert [paper["paper_id"] for paper in result["papers"]] == [
+        "forum-one",
+        "forum-two",
+    ]
+
+
 def test_normalize_program_rejects_conflicting_duplicate_titles():
     feed = {
         "results": [
@@ -378,4 +395,45 @@ def test_normalize_program_bounds_record_and_author_counts(monkeypatch):
     monkeypatch.setattr(conference_program, "MAX_PROGRAM_RECORDS", 1)
     feed = {"results": [_record("p1"), _record("p2")]}
     with pytest.raises(ProgramFeedError, match="too many records"):
+        normalize_program(feed, _stats())
+
+
+def test_normalize_program_bounds_overlong_text_fields():
+    import conference_program
+
+    feed = {
+        "results": [
+            _record(
+                "long-topic",
+                topic="x" * (conference_program.MAX_FIELD_CHARS + 1),
+            )
+        ]
+    }
+    with pytest.raises(ProgramFeedError, match="topic"):
+        normalize_program(feed, _stats())
+
+    feed = {
+        "results": [
+            _record(
+                "long-affiliation",
+                authors=[
+                    _author(
+                        institution="y" * (conference_program.MAX_AFFILIATION_CHARS + 1)
+                    )
+                ],
+            )
+        ]
+    }
+    with pytest.raises(ProgramFeedError, match="affiliation"):
+        normalize_program(feed, _stats())
+
+    feed = {
+        "results": [
+            _record(
+                "long-title",
+                title="z" * (conference_program.MAX_TITLE_CHARS + 1),
+            )
+        ]
+    }
+    with pytest.raises(ProgramFeedError, match="title"):
         normalize_program(feed, _stats())

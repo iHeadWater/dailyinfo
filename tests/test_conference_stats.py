@@ -2,7 +2,10 @@ from fractions import Fraction
 import csv
 from datetime import datetime, timezone
 import json
+import os
+import re
 import sqlite3
+import stat
 
 import pytest
 
@@ -709,6 +712,26 @@ def test_csv_cells_starting_with_formula_syntax_are_neutralized(raw):
     assert _csv_safe("safe") == "safe"
 
 
+def test_export_neutralizes_formula_payloads_at_the_file_boundary(tmp_path):
+    built = _build(tmp_path)
+    built["papers"][0]["title"] = '=HYPERLINK("https://evil.example","x")'
+    export_dir = tmp_path / "export-formula"
+
+    manifest = export_snapshot(
+        built,
+        export_dir,
+        report_config=_report_config(include_delta=False),
+    )
+
+    with (export_dir / "papers.csv").open(newline="", encoding="utf-8") as handle:
+        rows = list(csv.DictReader(handle))
+    row = next(
+        item for item in rows if item["paper_id"] == built["papers"][0]["paper_id"]
+    )
+    assert row["title"].startswith("'=")
+    assert manifest["csv_formula_neutralized"] is True
+
+
 def test_untrusted_feed_text_is_not_live_html_or_markdown(tmp_path):
     program = _program_from_records(
         [
@@ -731,7 +754,23 @@ def test_untrusted_feed_text_is_not_live_html_or_markdown(tmp_path):
         assert "[click](" not in text
         assert "https://evil.example/p)" not in text
         assert "&lt;img" in text
-        assert "&#58;//evil.example/p)" in text
+        assert "&#58;\u200b//evil.example/p)" in text
+
+
+def test_cell_breaks_gfm_autolink_literals():
+    from conference_stats import _cell
+
+    for raw in (
+        "www.evil.example",
+        "https://evil.example",
+        "HTTP://EVIL.EXAMPLE",
+        "evil@evil.example",
+    ):
+        cell = _cell(raw)
+        assert "\u200b" in cell
+        assert "://" not in cell
+        assert not re.search(r"(?i)www\.", cell)
+        assert not re.search(r"[\w.+-]+@[\w.-]+", cell)
 
 
 def test_failed_mirror_export_preserves_the_previous_mirror(tmp_path):
@@ -760,6 +799,141 @@ def test_failed_mirror_export_preserves_the_previous_mirror(tmp_path):
     with pytest.raises(ConferenceStatsError, match="missing archive tables"):
         export_readonly_mirror(bad_source, mirror)
     assert mirror.read_bytes() == before
+
+
+def test_mirror_export_does_not_mix_snapshot_generations(tmp_path, monkeypatch):
+    built = _build(tmp_path)
+    source = tmp_path / "source.sqlite3"
+    store = ConferenceStore(source)
+    store.save_archive_snapshot(
+        built["snapshot"],
+        papers=built["papers"],
+        paper_institutions=built["paper_institutions"],
+        institutions=built["institutions"],
+        institution_fields=built["institution_fields"],
+        fields=built["fields"],
+        aliases=built["aliases"],
+    )
+    store.close()
+    single = _build(
+        tmp_path,
+        program=_program_from_records(
+            [
+                _record(
+                    "p2",
+                    title="Paper Two",
+                    authors=[_author("THU"), _author("Some Unknown Lab")],
+                )
+            ]
+        ),
+    )
+    fire_state = {"count": 0}
+    real_connect = sqlite3.connect
+
+    class SourceConnection:
+        def __init__(self, inner):
+            object.__setattr__(self, "_inner", inner)
+            object.__setattr__(self, "_fired", False)
+
+        def __getattr__(self, name):
+            return getattr(self._inner, name)
+
+        def __setattr__(self, name, value):
+            if name.startswith("_"):
+                object.__setattr__(self, name, value)
+            else:
+                setattr(self._inner, name, value)
+
+        def __enter__(self):
+            self._inner.__enter__()
+            return self
+
+        def __exit__(self, *args):
+            return self._inner.__exit__(*args)
+
+        def execute(self, sql, *args, **kwargs):
+            if not self._fired and sql.startswith("SELECT * FROM archive_papers"):
+                object.__setattr__(self, "_fired", True)
+                fire_state["count"] += 1
+                writer = ConferenceStore(source)
+                writer.save_archive_snapshot(
+                    single["snapshot"],
+                    papers=single["papers"],
+                    paper_institutions=single["paper_institutions"],
+                    institutions=single["institutions"],
+                    institution_fields=single["institution_fields"],
+                    fields=single["fields"],
+                    aliases=single["aliases"],
+                )
+                writer.close()
+            return self._inner.execute(sql, *args, **kwargs)
+
+    def fake_connect(database, *args, **kwargs):
+        connection = real_connect(database, *args, **kwargs)
+        if str(database) == str(source):
+            return SourceConnection(connection)
+        return connection
+
+    monkeypatch.setattr(stats_module.sqlite3, "connect", fake_connect)
+    mirror = tmp_path / "stats" / "conference_stats.sqlite3"
+    export_readonly_mirror(source, mirror)
+
+    assert fire_state["count"] == 1
+    connection = sqlite3.connect(f"file:{mirror}?mode=ro", uri=True)
+    try:
+        denominator = connection.execute(
+            "SELECT denominator_papers FROM archive_snapshots"
+        ).fetchone()[0]
+        paper_count = connection.execute(
+            "SELECT COUNT(*) FROM archive_papers"
+        ).fetchone()[0]
+        assert denominator == paper_count == 3
+    finally:
+        connection.close()
+
+
+@pytest.mark.parametrize(
+    "group_read,expected",
+    [(None, 0o600), ("1", 0o640), ("0", 0o600), ("unexpected", 0o600)],
+)
+def test_conference_artifacts_honor_the_group_read_policy(
+    tmp_path, monkeypatch, group_read, expected
+):
+    built = _build(tmp_path)
+    source = tmp_path / "source.sqlite3"
+    store = ConferenceStore(source)
+    store.save_archive_snapshot(
+        built["snapshot"],
+        papers=built["papers"],
+        paper_institutions=built["paper_institutions"],
+        institutions=built["institutions"],
+        institution_fields=built["institution_fields"],
+        fields=built["fields"],
+        aliases=built["aliases"],
+    )
+    store.close()
+    monkeypatch.delenv("DAILYINFO_PUBLICATION_GROUP_READ", raising=False)
+    if group_read is not None:
+        monkeypatch.setenv("DAILYINFO_PUBLICATION_GROUP_READ", group_read)
+    export_dir = tmp_path / "export"
+    mirror = tmp_path / "stats" / "conference_stats.sqlite3"
+    previous_umask = os.umask(0o077)
+    try:
+        export_snapshot(
+            built,
+            export_dir,
+            report_config=_report_config(include_delta=False),
+        )
+        export_readonly_mirror(source, mirror)
+    finally:
+        os.umask(previous_umask)
+
+    for path in (
+        mirror,
+        export_dir / "manifest.json",
+        export_dir / "papers.csv",
+    ):
+        assert stat.S_IMODE(path.stat().st_mode) == expected
 
 
 def test_partial_source_force_keeps_other_sources_watchlist_config(
@@ -837,3 +1011,108 @@ def test_unchanged_rerun_repairs_outputs_after_a_partial_failure(tmp_path, monke
     assert (export_dir / "manifest.json").is_file()
     assert (CONFERENCE_STATS_DIR / "conference_stats.sqlite3").is_file()
     assert PublicationStore().load_bundle("conference-2026-12-15")
+
+
+def test_unchanged_rerun_repairs_a_stale_mirror(tmp_path, monkeypatch):
+    from paths import CONFERENCE_STATS_DIR
+
+    table = _alias_table(tmp_path)
+    now = datetime(2026, 12, 15, 1, 0, tzinfo=timezone.utc)
+    program_a = _program()
+    program_b = _program_from_records(
+        [
+            _record(
+                "p2",
+                title="Paper Two",
+                authors=[_author("THU"), _author("Some Unknown Lab")],
+            )
+        ]
+    )
+    current = {"program": program_a}
+    monkeypatch.setattr(stats_module, "load_program", lambda cfg: current["program"])
+    real_mirror_export = stats_module.export_readonly_mirror
+    mirror = CONFERENCE_STATS_DIR / "conference_stats.sqlite3"
+    stats_module.run_conference_stats(
+        snapshot_date="2026-12-15",
+        source_cfgs=[_source_cfg()],
+        alias_table=table,
+        now=now,
+    )
+    current["program"] = program_b
+
+    def fail_mirror(*args, **kwargs):
+        raise ConferenceStatsError("mirror failed")
+
+    monkeypatch.setattr(stats_module, "export_readonly_mirror", fail_mirror)
+    with pytest.raises(ConferenceStatsError, match="mirror failed"):
+        stats_module.run_conference_stats(
+            snapshot_date="2026-12-15",
+            source_cfgs=[_source_cfg()],
+            alias_table=table,
+            now=now,
+        )
+    connection = sqlite3.connect(f"file:{mirror}?mode=ro", uri=True)
+    try:
+        assert (
+            connection.execute("SELECT feed_sha256 FROM archive_snapshots").fetchone()[
+                0
+            ]
+            == program_a["feed_sha256"]
+        )
+    finally:
+        connection.close()
+
+    monkeypatch.setattr(stats_module, "export_readonly_mirror", real_mirror_export)
+    result = stats_module.run_conference_stats(
+        snapshot_date="2026-12-15",
+        source_cfgs=[_source_cfg()],
+        alias_table=table,
+        now=now,
+    )
+    assert result[0]["status"] == "skipped"
+    assert "mirror" in result[0]["reason"]
+    connection = sqlite3.connect(f"file:{mirror}?mode=ro", uri=True)
+    try:
+        assert (
+            connection.execute("SELECT feed_sha256 FROM archive_snapshots").fetchone()[
+                0
+            ]
+            == program_b["feed_sha256"]
+        )
+    finally:
+        connection.close()
+
+
+def test_unchanged_rerun_repairs_an_earlier_missing_briefing(tmp_path, monkeypatch):
+    table = _alias_table(tmp_path)
+    monkeypatch.setattr(stats_module, "load_program", lambda cfg: _program())
+    now = datetime(2026, 12, 15, 1, 0, tzinfo=timezone.utc)
+    real_publish = stats_module.publish_conference_briefing
+    state = {"fail": True}
+
+    def flaky_publish(*args, **kwargs):
+        if state["fail"]:
+            state["fail"] = False
+            raise ConferenceStatsError("publish failed")
+        return real_publish(*args, **kwargs)
+
+    monkeypatch.setattr(stats_module, "publish_conference_briefing", flaky_publish)
+    with pytest.raises(ConferenceStatsError, match="publish failed"):
+        stats_module.run_conference_stats(
+            snapshot_date="2026-12-14",
+            source_cfgs=[_source_cfg()],
+            alias_table=table,
+            now=now,
+        )
+    with pytest.raises(FileNotFoundError):
+        PublicationStore().load_bundle("conference-2026-12-14")
+
+    result = stats_module.run_conference_stats(
+        snapshot_date="2026-12-15",
+        source_cfgs=[_source_cfg()],
+        alias_table=table,
+        now=now,
+    )
+
+    assert result[0]["status"] == "skipped"
+    assert PublicationStore().load_bundle("conference-2026-12-14")

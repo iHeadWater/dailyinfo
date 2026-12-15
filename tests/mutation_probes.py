@@ -2281,6 +2281,85 @@ PROBES: tuple[Probe, ...] = (
             "::test_uid_only_accepted_record_uses_the_uid_as_its_identifier"
         ),
     ),
+    Probe(
+        label="a uid collision across forum ids does not merge distinct papers",
+        path="scripts/conference_program.py",
+        old="        if len(distinct_forums) > 1:",
+        new="        if False:",
+        test=(
+            "tests/test_conference_program.py"
+            "::test_same_uid_with_different_forum_ids_is_not_merged"
+        ),
+    ),
+    Probe(
+        label="unchanged reruns repair a stale mirror",
+        path="scripts/conference_stats.py",
+        old="                    if not _mirror_is_current(",
+        new="                    if False and not _mirror_is_current(",
+        test=(
+            "tests/test_conference_stats.py"
+            "::test_unchanged_rerun_repairs_a_stale_mirror"
+        ),
+    ),
+    Probe(
+        label="an unchanged rerun publishes a repaired earlier briefing date",
+        path="scripts/conference_stats.py",
+        old='                        publish_dates.add(latest["snapshot_date"])',
+        new="                        publish_dates.add(date_value)",
+        test=(
+            "tests/test_conference_stats.py"
+            "::test_unchanged_rerun_repairs_an_earlier_missing_briefing"
+        ),
+    ),
+    Probe(
+        label="the pipeline passes all conference configs when publishing",
+        path="scripts/run_pipelines.py",
+        old="                publish_source_cfgs=all_conference_sources,",
+        new="                publish_source_cfgs=stats_sources,",
+        test=(
+            "tests/test_run_pipelines.py"
+            "::test_run_pipeline_conference_runs_stats_without_credentials"
+        ),
+    ),
+    Probe(
+        label="report text breaks autolink literal schemes",
+        path="scripts/conference_stats.py",
+        old='    text = text.replace("://", ":\\u200b//")',
+        new='    text = text.replace("://", "://")',
+        test=(
+            "tests/test_conference_stats.py" "::test_cell_breaks_gfm_autolink_literals"
+        ),
+    ),
+    Probe(
+        label="overlong topic text is rejected",
+        path="scripts/conference_program.py",
+        old="            if len(topic) > MAX_FIELD_CHARS:",
+        new="            if False:",
+        test=(
+            "tests/test_conference_program.py"
+            "::test_normalize_program_bounds_overlong_text_fields"
+        ),
+    ),
+    Probe(
+        label="the mirror copy reads one consistent source snapshot",
+        path="scripts/conference_stats.py",
+        old='            source_connection.execute("BEGIN")',
+        new="            pass",
+        test=(
+            "tests/test_conference_stats.py"
+            "::test_mirror_export_does_not_mix_snapshot_generations"
+        ),
+    ),
+    Probe(
+        label="exported CSV cells pass through formula neutralization",
+        path="scripts/conference_stats.py",
+        old="            writer.writerow([_csv_safe(row.get(column)) for column in columns])",
+        new="            writer.writerow([row.get(column) for column in columns])",
+        test=(
+            "tests/test_conference_stats.py"
+            "::test_export_neutralizes_formula_payloads_at_the_file_boundary"
+        ),
+    ),
 )
 
 
