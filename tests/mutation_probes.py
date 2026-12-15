@@ -13,9 +13,11 @@ Run with a clean working tree: it edits files and restores them.
 
 from __future__ import annotations
 
+import os
 import re
 import subprocess
 import sys
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -2187,7 +2189,7 @@ PROBES: tuple[Probe, ...] = (
         label="the default MCP snapshot is the newest date, not the newest fetch",
         path="scripts/mcp_queries.py",
         old='            + " ORDER BY snapshot_date DESC, fetched_at_ms DESC, source ASC, "',
-        new='            + " ORDER BY fetched_at_ms DESC, snapshot_date DESC, source ASC, "',
+        new='            + " ORDER BY  fetched_at_ms DESC, snapshot_date DESC, source ASC, "',
         test=(
             "tests/test_mcp_readonly.py"
             "::test_conference_queries_default_to_the_latest_single_snapshot"
@@ -2212,7 +2214,7 @@ PROBES: tuple[Probe, ...] = (
         ),
         new=(
             "        if not forum_id and not uid:\n"
-            '            raise ProgramFeedError("accepted record is missing identity")\n'
+            '            raise ProgramFeedError("accepted record has no identity")\n'
         ),
         test=(
             "tests/test_conference_program.py"
@@ -2289,12 +2291,18 @@ def _run_test(node: str) -> tuple[int, str]:
     treating any non-zero exit as "the mutation turned it red" would report a
     probe as working when its test was renamed or deleted.
     """
-    completed = subprocess.run(
-        [sys.executable, "-m", "pytest", "-q", "--tb=no", "-rf", node],
-        cwd=REPO_ROOT,
-        capture_output=True,
-        text=True,
-    )
+    # A mutation can keep both the byte size and the mtime second unchanged
+    # (e.g. swapping `==` for `!=`); a shared __pycache__ would then execute
+    # stale bytecode and report a false healthy probe.  Compile into a fresh
+    # cache prefix for each probe so the mutated source is always what runs.
+    with tempfile.TemporaryDirectory(prefix="dailyinfo-probe-") as cache_dir:
+        completed = subprocess.run(
+            [sys.executable, "-m", "pytest", "-q", "--tb=no", "-rf", node],
+            cwd=REPO_ROOT,
+            capture_output=True,
+            text=True,
+            env={**os.environ, "PYTHONPYCACHEPREFIX": cache_dir},
+        )
     return completed.returncode, completed.stdout + completed.stderr
 
 
