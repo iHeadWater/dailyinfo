@@ -222,6 +222,25 @@ def test_mcp_stays_read_only(mcp: dict) -> None:
     assert service["user"] == "10001:10001"
 
 
+def test_mcp_mounts_only_the_conference_stats_mirror_readonly(mcp: dict) -> None:
+    service = mcp["services"]["dailyinfo-mcp"]
+
+    assert (
+        service["environment"]["DAILYINFO_MCP_CONFERENCE_STATS_DIR"]
+        == "/data/conference/stats"
+    )
+    mounts = [
+        volume
+        for volume in service["volumes"]
+        if isinstance(volume, dict) and volume.get("target") == "/data/conference/stats"
+    ]
+    assert len(mounts) == 1
+    mount = mounts[0]
+    assert mount["read_only"] is True
+    assert mount["source"].endswith("/conference/stats")
+    assert mount["bind"]["create_host_path"] is False
+
+
 # ---------------------------------------------------------------------------
 # RSSHub: the fetch backend for gov sources
 # ---------------------------------------------------------------------------

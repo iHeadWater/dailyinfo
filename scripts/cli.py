@@ -32,6 +32,7 @@ import click  # noqa: E402
 
 from paths import (  # noqa: E402
     BRIEFINGS_DIR,
+    CONFERENCE_STATS_DIR,
     CURRENT_ENV,
     FRESHRSS_DATA,
     FUNDING_DIR,
@@ -94,6 +95,7 @@ def _ensure_workspace() -> None:
     # briefing directory and ledger/health directory must exist for MCP mounts.
     BRIEFINGS_DIR.joinpath("funding").mkdir(parents=True, exist_ok=True)
     FUNDING_DIR.mkdir(parents=True, exist_ok=True)
+    CONFERENCE_STATS_DIR.mkdir(parents=True, exist_ok=True)
 
 
 # ---------------------------------------------------------------------------
@@ -300,6 +302,38 @@ def run(pipeline, force, sources):
         cmd += ["--force", src]
     for src in sources:
         cmd += ["--source", src]
+    result = subprocess.run(cmd, cwd=PROJECT_ROOT)
+    sys.exit(result.returncode)
+
+
+@cli.command("conference-stats")
+@click.option(
+    "--source",
+    default=None,
+    metavar="SOURCE",
+    help="Conference source to process (default: every stats-enabled source).",
+)
+@click.option(
+    "--snapshot-date",
+    default=None,
+    metavar="YYYY-MM-DD",
+    help="Snapshot date (default: today, Asia/Shanghai).",
+)
+@click.option(
+    "--force",
+    is_flag=True,
+    help="Rebuild even when the feed and alias table are unchanged.",
+)
+def conference_stats(source, snapshot_date, force):
+    """Build conference institution/field statistics snapshots."""
+    script = SCRIPTS_DIR / "conference_stats.py"
+    cmd = [_python(), str(script)]
+    if source:
+        cmd += ["--source", source]
+    if snapshot_date:
+        cmd += ["--snapshot-date", snapshot_date]
+    if force:
+        cmd.append("--force")
     result = subprocess.run(cmd, cwd=PROJECT_ROOT)
     sys.exit(result.returncode)
 

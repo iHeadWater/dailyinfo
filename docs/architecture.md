@@ -28,6 +28,7 @@ DailyInfo 是面向 AI for Science 研究者的自动化情报聚合、简报与
 │  │  • HuggingFace API                                           │   │
 │  │  • DLUT websites (regex parsing)                             │   │
 │  │  • OpenReview API v2 (submissions + details=replies)         │   │
+│  │  • Venue program feed (virtual_program_json provider)        │   │
 │  └──────────────────────────────────────────────────────────────┘   │
 │                         ▼ SQLite / API / HTML                       │
 └─────────────────────────────────────────────────────────────────────┘
@@ -79,7 +80,8 @@ DailyInfo 是面向 AI for Science 研究者的自动化情报聚合、简报与
 | Directory | Purpose | Owner |
 |-----------|---------|-------|
 | `~/.myagentdata/dailyinfo/freshrss/data/` | FreshRSS DB + config | dailyinfo (freshrss container) |
-| `~/.myagentdata/dailyinfo/conference/` | OpenReview submissions, replies, review summaries | `conference_sync.py` |
+| `~/.myagentdata/dailyinfo/conference/` | OpenReview submissions, replies, review summaries, and `archive_*` statistics snapshots (schema v4) | `conference_sync.py` / `conference_stats.py` |
+| `~/.myagentdata/dailyinfo/conference/stats/` | Per-snapshot CSV/JSON exports plus the archive-only read-only MCP mirror | `conference_stats.py` |
 | `~/.myagentdata/dailyinfo/briefings/` | Generated briefings (pending push) | `dailyinfo run` |
 | `~/.myagentdata/dailyinfo/pushed/` | Legacy archive after successful push | `dailyinfo push` |
 | `~/.myagentdata/dailyinfo/publications/` | Canonical Publication v1 store | `dailyinfo run` / `publish` |
@@ -124,9 +126,10 @@ Publication 依据独立 delivery state 实现正常重跑 no-op；`pushed/` 仍
 - **Input**: 科研院 / 研究生院 / 教务处通知（HTML）+ 招聘/实习/选调（API）
 - **Output**: `briefings/resource/`（通知合并为 `dlut_notices_briefing_*.md`，招聘类按源分文件）
 
-### Pipeline 6: OpenReview Conference Submissions
+### Pipeline 6: Conference Submissions
 - **Input**: OpenReview API v2（ICLR 2027、ICML 2027、NeurIPS 2026），`details=replies` 批量取公开回复
-- **Store**: `conference/conference.sqlite3`（投稿、reviews、paper_review_summary、events、runs）
+- **Store**: `conference/conference.sqlite3`（投稿、reviews、paper_review_summary、events、runs，以及 schema v4 的 `archive_*` 统计快照）
+- **Statistics input**: `virtual_program_json` provider 直连会议 program feed（不经 FreshRSS/RSSHub；与 OpenReview API 同属直连输入）；`conference_stats.py` 生成快照、总览/导出、只读镜像与 canonical `conference-{snapshot_date}` 简报
 - **Output**:
   - `briefings/conference/{source}_{date}.md`：确定性清单
   - `briefings/conference/{source}_ai_{batch_hash}.md`：详细 AI 中文评审简报
@@ -182,10 +185,13 @@ pipeline structured result
          └── WebPublisher -> dailyinfo-web generated/ -> Web gates -> Git
 ```
 
-Pipeline 6 is deliberately outside this canonical flow: it keeps submissions
-and reviews in `conference/conference.sqlite3`, renders its own listing and AI
-briefings, and pushes a compact digest. It does not create a
-`PublicationBundle` and is not queryable through the five-category MCP view.
+Pipeline 6's **review monitoring** remains outside this canonical flow: it keeps
+submissions and reviews in `conference/conference.sqlite3`, renders its own
+listing and AI briefings, and pushes a compact digest. The separate
+**conference statistics** stage does create a canonical `conference`
+`PublicationBundle` (snapshot day only, no Discord), and its archive-only mirror
+is exposed through six generated-mode MCP tools; the legacy review listing is
+not part of that view.
 
 The Web sink writes only `src/content/items/generated/` and
 `src/content/briefings/generated/` in the configured persistent checkout. It

@@ -113,6 +113,11 @@ STATE_DIR = WORKSPACE_ROOT / "state"
 # is container-owned and publications/ has a fail-closed canonical schema, so
 # neither is a safe home for this data.
 CONFERENCE_DIR = WORKSPACE_ROOT / "conference"
+# Conference statistics snapshots and the archive-only SQLite mirror the
+# read-only MCP mounts.  Only this subdirectory is exposed to the MCP.
+CONFERENCE_STATS_DIR = CONFERENCE_DIR / "stats"
+# Hand-curated institution alias table shared by all conference statistics.
+INSTITUTION_ALIASES_FILE = PROJECT_ROOT / "config" / "institution_aliases.json"
 # Funding notices keep their ledger and source-health state in a dedicated
 # top-level directory so the read-only MCP can mount exactly this data,
 # instead of the whole state/ namespace, and a human can inspect it directly.

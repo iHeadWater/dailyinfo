@@ -25,10 +25,13 @@ objects.
 `SCHEMA_VERSION` is `1`. The only canonical categories are:
 
 ```text
-papers, ai_news, code, resource, arxiv
+papers, ai_news, code, resource, arxiv, funding, conference
 ```
 
-Unknown schema versions and categories fail closed.
+Unknown schema versions and categories fail closed. `conference` covers the
+snapshot-day statistics briefing produced by `dailyinfo conference-stats`; the
+legacy per-day conference review digest continues to use its own SQLite store
+and Discord path and does not enter this canonical contract.
 
 ### Item
 
@@ -346,10 +349,10 @@ Historical `briefings/` and `pushed/` files are not backfilled in Phase 2A/2B.
 Backfill should be a separate, explicitly validated migration because old
 Markdown lacks enough structured item metadata for safe reconstruction.
 
-`conference` and `social` are existing legacy runtime categories but are
-explicitly outside Publication Contract v1. They are not implicitly mapped to
-`papers` or `ai_news`, and bypass this layer until a future contract revision
-adds them.
+`social` remains an existing legacy runtime category outside Publication
+Contract v1. The conference legacy review digest (one-line Discord listing)
+also bypasses this layer; the conference statistics snapshot uses the
+`conference` canonical category and a one-item-per-conference briefing body.
 
 ## Re-publication and the delivery tombstone
 
@@ -484,8 +487,8 @@ state semantics.
 
 The existing `weekly` recap is outside Publication Contract v1 and continues to
 use its legacy Markdown push path until a future contract explicitly includes
-that category. The canonical five categories remain fail-closed when a real
-pending Markdown file has no corresponding canonical bundle.
+that category. The canonical categories remain fail-closed when a real pending
+Markdown file has no corresponding canonical bundle.
 
 ## WebPublisher and cross-repository publishing (Phase 2D)
 

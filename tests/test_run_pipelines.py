@@ -2120,6 +2120,44 @@ def test_run_pipeline_conference_skips_without_credentials(monkeypatch):
     assert rp.run_pipeline_conference() == 0
 
 
+def test_run_pipeline_conference_runs_stats_without_credentials(monkeypatch):
+    import run_pipelines as rp
+    import conference_stats
+
+    cfg = {
+        "sources": [
+            {
+                "name": "openreview_neurips_2026",
+                "category": "conference",
+                "type": "api",
+                "enabled": True,
+                "stats": {"enabled": True},
+            }
+        ]
+    }
+    monkeypatch.setattr(rp, "_load_sources", lambda: (cfg, {}, {}))
+    monkeypatch.setattr(rp, "SOURCE_FILTER", set())
+    monkeypatch.setattr(rp, "_conference_credentials_present", lambda: False)
+    calls = []
+    monkeypatch.setattr(
+        conference_stats,
+        "run_conference_stats",
+        lambda **kwargs: calls.append(kwargs)
+        or [
+            {
+                "source": "openreview_neurips_2026",
+                "status": "updated",
+                "snapshot_id": "openreview_neurips_2026:2026-12-15:main",
+            }
+        ],
+    )
+
+    assert rp.run_pipeline_conference() == 0
+    assert calls and [item["name"] for item in calls[0]["source_cfgs"]] == [
+        "openreview_neurips_2026"
+    ]
+
+
 def test_conference_credentials_accept_email_or_legacy_username(monkeypatch):
     import run_pipelines as rp
 

@@ -22,6 +22,14 @@ from publication.serialization import deserialize_bundle
 KEY_A = "test-key-for-reader-a-" + "a" * 32
 KEY_B = "test-key-for-reader-b-" + "b" * 32
 TOOLS = {"dailyinfo_list_briefings", "dailyinfo_get_briefing", "dailyinfo_get_item"}
+CONFERENCE_TOOLS = {
+    "dailyinfo_conference_overview",
+    "dailyinfo_list_conference_institutions",
+    "dailyinfo_get_conference_institution",
+    "dailyinfo_list_conference_fields",
+    "dailyinfo_get_conference_field",
+    "dailyinfo_search_conference_papers",
+}
 
 
 def keys_file(tmp_path, mapping=None):
@@ -303,6 +311,58 @@ def test_delivered_mode_does_not_expose_the_funding_tool(tmp_path):
                         await session.initialize()
                         discovered = (await session.list_tools()).tools
                         assert {tool.name for tool in discovered} == TOOLS
+
+    asyncio.run(run())
+
+
+def test_conference_tools_require_generated_mode_and_existing_mirror(tmp_path):
+    async def run():
+        path = keys_file(tmp_path)
+        root = tmp_path / "root"
+        stats_dir = root / "conference" / "stats"
+        stats_dir.mkdir(parents=True)
+        (stats_dir / "conference_stats.sqlite3").write_bytes(b"")
+
+        async def tool_names(queries):
+            app = create_app(queries, path, allowed_hosts=["testserver"])
+            async with app.router.lifespan_context(app):
+                async with httpx.AsyncClient(
+                    transport=httpx.ASGITransport(app=app),
+                    base_url="http://testserver",
+                    headers={"Authorization": f"Bearer {KEY_A}"},
+                ) as http:
+                    async with streamable_http_client(
+                        "http://testserver/mcp", http_client=http
+                    ) as (reader, writer, _session_id):
+                        async with ClientSession(reader, writer) as session:
+                            await session.initialize()
+                            discovered = (await session.list_tools()).tools
+                            return {tool.name for tool in discovered}
+
+        assert (
+            await tool_names(
+                ReadOnlyQueries(
+                    root, visibility="generated", conference_stats_dir=stats_dir
+                )
+            )
+            == TOOLS | CONFERENCE_TOOLS
+        )
+        assert (
+            await tool_names(
+                ReadOnlyQueries(
+                    root, visibility="generated", conference_stats_dir=root / "absent"
+                )
+            )
+            == TOOLS
+        )
+        assert (
+            await tool_names(
+                ReadOnlyQueries(
+                    root, visibility="delivered", conference_stats_dir=stats_dir
+                )
+            )
+            == TOOLS
+        )
 
     asyncio.run(run())
 

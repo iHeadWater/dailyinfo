@@ -65,6 +65,7 @@ dailyinfo run -p 5                 # Pipeline 5 (university news)
 dailyinfo run -p 6                 # Pipeline 6 (conference submissions)
 dailyinfo run -p 6 --source openreview_iclr_2027  # One conference source
 dailyinfo run -p 7                 # Pipeline 7 (funding notices; no Discord sink)
+dailyinfo conference-stats         # Conference institution/field statistics snapshots
 dailyinfo run -f all               # Force regenerate every source today
 dailyinfo run -p 1 -f arxiv_cs_ai  # Force regenerate one source only
 ```
@@ -105,6 +106,40 @@ anonymous note queries are rejected by its browser challenge. The legacy
 open yet (`NOT_OPEN`) or not due for a poll (`NOT_DUE`) is a clean outcome, not
 a failure.
 
+### Conference statistics (`conference-stats`)
+
+```bash
+dailyinfo conference-stats                              # every stats-enabled conference source
+dailyinfo conference-stats --source openreview_neurips_2026
+dailyinfo conference-stats --snapshot-date 2026-12-15   # backfill / explicit snapshot date
+dailyinfo conference-stats --force                      # rebuild and re-render the same day
+```
+
+This command reads the configured `virtual_program_json` program feed directly
+(one provider per venue family; it does not go through FreshRSS/RSSHub), filters
+the configured main tracks and accepted decisions, dedupes by OpenReview forum
+id (and by the feed uid when an event row omits paper_url), resolves institutions against `config/institution_aliases.json`, and stores
+one complete snapshot per source/snapshot date in the `archive_*` tables of
+`$DAILYINFO_DATA_ROOT/conference/conference.sqlite3` (schema v4). The denominator is
+unique papers, not feed event rows. It writes CSV/JSON/manifest/summary exports
+under `conference/stats/{source}/{snapshot_date}/`, an archive-only read-only
+mirror at `conference/stats/conference_stats.sqlite3` for the MCP, and rebuilds
+the canonical `conference-{snapshot_date}` briefing for the Web/MCP. No Discord
+message is produced.
+
+A run that sees the same feed hash, alias-table hash, provider and field source
+skips the source (use `--force` to rebuild, including after report/watchlist
+configuration changes). Duplicate event rows for one paper are merged by forum id and
+feed uid; when a duplicate row omits `topic`, or event rows disagree on topic,
+the row whose `eventtype` matches the winning presentation supplies the field
+(titles and non-empty author lists that conflict fail the run). Alias mappings
+derived by the documented subunit/composite rules are marked `curated=0` in the
+alias audit table; only direct curated-table hits are `curated=1`. The briefing is only rebuilt when a snapshot changed;
+existing snapshots are never deleted. Scheduling is still manual or external
+until follow-up #101. The canonical briefing body starts with a deterministic
+overview; snapshot-day publication rules and source/denominator metadata are in
+`docs/publication-architecture.md` and `docs/mcp.md`.
+
 ### Push to Discord
 
 ```bash
@@ -119,9 +154,9 @@ dailyinfo push --force               # Explicitly retry a successful Discord del
 For Phase 2C publications, `push` loads the canonical
 `publications/briefings/.../briefing.json` bundle, sends its `Briefing.body`
 through `DiscordPublisher`, and records `(briefing_id, discord)` in the
-independent `deliveries/` store. Conference is the exception: it has no
-canonical bundle, so `push -c conference` sends the compact one-line digest
-built from `briefings/conference/` and archives the detailed files. A recorded successful delivery is skipped on
+independent `deliveries/` store. Conference is the exception: `push -c conference` sends the compact one-line
+review digest built from `briefings/conference/` and archives the detailed
+files; the canonical `conference` statistics snapshot is not a Discord source. A recorded successful delivery is skipped on
 normal repeats; `--force` explicitly sends it again. Failed deliveries return
 non-zero and remain retryable. The old `briefings/` and `pushed/` Markdown paths
 remain for compatibility and archive maintenance; a real legacy pending file

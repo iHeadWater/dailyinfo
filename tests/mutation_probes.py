@@ -1616,16 +1616,58 @@ PROBES: tuple[Probe, ...] = (
         label="funding is a canonical category",
         path="scripts/publication/models.py",
         old=(
-            'CANONICAL_CATEGORIES = ("papers", "ai_news", "code", '
-            '"resource", "arxiv", "funding")'
+            "CANONICAL_CATEGORIES = (\n"
+            '    "papers",\n'
+            '    "ai_news",\n'
+            '    "code",\n'
+            '    "resource",\n'
+            '    "arxiv",\n'
+            '    "funding",\n'
+            '    "conference",\n'
+            ")"
         ),
         new=(
-            'CANONICAL_CATEGORIES = ("papers", "ai_news", "code", '
-            '"resource", "arxiv")'
+            "CANONICAL_CATEGORIES = (\n"
+            '    "papers",\n'
+            '    "ai_news",\n'
+            '    "code",\n'
+            '    "resource",\n'
+            '    "arxiv",\n'
+            '    "conference",\n'
+            ")"
         ),
         test=(
             "tests/test_publication.py"
             "::test_funding_briefing_finalizes_as_a_canonical_category"
+        ),
+    ),
+    Probe(
+        label="conference is a canonical category",
+        path="scripts/publication/models.py",
+        old=(
+            "CANONICAL_CATEGORIES = (\n"
+            '    "papers",\n'
+            '    "ai_news",\n'
+            '    "code",\n'
+            '    "resource",\n'
+            '    "arxiv",\n'
+            '    "funding",\n'
+            '    "conference",\n'
+            ")"
+        ),
+        new=(
+            "CANONICAL_CATEGORIES = (\n"
+            '    "papers",\n'
+            '    "ai_news",\n'
+            '    "code",\n'
+            '    "resource",\n'
+            '    "arxiv",\n'
+            '    "funding",\n'
+            ")"
+        ),
+        test=(
+            "tests/test_publication.py"
+            "::test_conference_briefing_finalizes_as_a_canonical_category"
         ),
     ),
     Probe(
@@ -2081,6 +2123,160 @@ PROBES: tuple[Probe, ...] = (
         test=(
             "tests/test_mcp_readonly.py"
             "::test_a_stale_undated_notice_is_hidden_unless_expired_are_requested"
+        ),
+    ),
+    Probe(
+        label="duplicate oral/poster events collapse into one paper",
+        path="scripts/conference_program.py",
+        old="        grouped.setdefault(find(index), []).append(entry)",
+        new="        grouped.setdefault(index, []).append(entry)",
+        test=(
+            "tests/test_conference_program.py"
+            "::test_normalize_program_filters_track_and_decision_then_dedupes_oral_poster"
+        ),
+    ),
+    Probe(
+        label="missing paper_url rows still merge by their uid",
+        path="scripts/conference_program.py",
+        old='        if entry["uid"]:',
+        new="        if False:",
+        test=(
+            "tests/test_conference_program.py"
+            "::test_missing_paper_url_merges_by_uid_with_its_poster_row"
+        ),
+    ),
+    Probe(
+        label="conflicting duplicate topics prefer the row matching the presentation",
+        path="scripts/conference_program.py",
+        old="                0 if candidate[0] == chosen_presentation else 1,",
+        new="                0 if candidate[0] != chosen_presentation else 1,",
+        test=(
+            "tests/test_conference_program.py"
+            "::test_conflicting_duplicate_topics_resolve_to_the_oral_event_row"
+        ),
+    ),
+    Probe(
+        label="an author's share splits across all of their institutions",
+        path="scripts/conference_institutions.py",
+        old="            share = Fraction(1, author_count * len(names))",
+        new="            share = Fraction(1, author_count)",
+        test=(
+            "tests/test_conference_institutions.py"
+            "::test_paper_shares_split_by_author_and_institution_and_track_unknown"
+        ),
+    ),
+    Probe(
+        label="conference MCP lists exclude unmapped raw institutions by default",
+        path="scripts/mcp_queries.py",
+        old=(
+            '                        "SELECT * FROM archive_institutions WHERE snapshot_id = ? "\n'
+            '                        "AND unmapped = ?",\n'
+            "                        (snapshot_id, 1 if unmapped else 0),\n"
+        ),
+        new=(
+            '                        "SELECT * FROM archive_institutions WHERE snapshot_id = ? "\n'
+            '                        "AND unmapped = ?",\n'
+            "                        (snapshot_id, 0 if unmapped else 1),\n"
+        ),
+        test=(
+            "tests/test_mcp_readonly.py"
+            "::test_conference_queries_institutions_fields_and_paper_search"
+        ),
+    ),
+    Probe(
+        label="the default MCP snapshot is the newest date, not the newest fetch",
+        path="scripts/mcp_queries.py",
+        old='            + " ORDER BY snapshot_date DESC, fetched_at_ms DESC, source ASC, "',
+        new='            + " ORDER BY fetched_at_ms DESC, snapshot_date DESC, source ASC, "',
+        test=(
+            "tests/test_mcp_readonly.py"
+            "::test_conference_queries_default_to_the_latest_single_snapshot"
+        ),
+    ),
+    Probe(
+        label="changed conference content voids the web delivery record",
+        path="scripts/conference_stats.py",
+        old='                    DeliveryStateStore().void(briefing_id, "web")',
+        new="                    pass",
+        test=(
+            "tests/test_conference_stats.py"
+            "::test_publish_conference_briefing_builds_bundle_and_voids_only_web"
+        ),
+    ),
+    Probe(
+        label="accepted conference records without a forum id are rejected",
+        path="scripts/conference_program.py",
+        old=(
+            "        if not forum_id and not uid:\n"
+            '            raise ProgramFeedError("accepted record is missing forum id")\n'
+        ),
+        new=(
+            "        if not forum_id and not uid:\n"
+            '            raise ProgramFeedError("accepted record is missing identity")\n'
+        ),
+        test=(
+            "tests/test_conference_program.py"
+            "::test_normalize_program_rejects_accepted_record_without_forum_identity"
+        ),
+    ),
+    Probe(
+        label="an unchanged rerun repairs missing conference outputs",
+        path="scripts/conference_stats.py",
+        old="                    if not _export_complete(export_dir):",
+        new="                    if False:",
+        test=(
+            "tests/test_conference_stats.py"
+            "::test_unchanged_rerun_repairs_outputs_after_a_partial_failure"
+        ),
+    ),
+    Probe(
+        label="a partial conference run publishes with every source config",
+        path="scripts/conference_stats.py",
+        old="                source_cfgs=all_source_cfgs,",
+        new="                source_cfgs={item['name']: item for item, _ in plan},",
+        test=(
+            "tests/test_conference_stats.py"
+            "::test_partial_source_force_keeps_other_sources_watchlist_config"
+        ),
+    ),
+    Probe(
+        label="direct curated alias hits are marked curated",
+        path="scripts/conference_institutions.py",
+        old="            return [ResolvedInstitution(canonical, False, True)]",
+        new="            return [ResolvedInstitution(canonical, False, False)]",
+        test=(
+            "tests/test_conference_institutions.py"
+            "::test_resolve_exact_case_whitespace_entity_and_alias"
+        ),
+    ),
+    Probe(
+        label="untrusted conference text is HTML-escaped in Markdown",
+        path="scripts/conference_stats.py",
+        old='    text = text.replace("&", "&amp;").replace("<", "&lt;")',
+        new='    text = text.replace("&", "&amp;")',
+        test=(
+            "tests/test_conference_stats.py"
+            "::test_untrusted_feed_text_is_not_live_html_or_markdown"
+        ),
+    ),
+    Probe(
+        label="CSV formula cells are neutralized",
+        path="scripts/conference_stats.py",
+        old='            return "\'" + value',
+        new="            return value",
+        test=(
+            "tests/test_conference_stats.py"
+            "::test_csv_cells_starting_with_formula_syntax_are_neutralized"
+        ),
+    ),
+    Probe(
+        label="a uid-only paper uses the uid as its identifier",
+        path="scripts/conference_program.py",
+        old="            paper_id = uids[0]",
+        new="            paper_id = forum_ids[0]",
+        test=(
+            "tests/test_conference_program.py"
+            "::test_uid_only_accepted_record_uses_the_uid_as_its_identifier"
         ),
     ),
 )

@@ -5,11 +5,15 @@ from __future__ import annotations
 import base64
 from contextlib import contextmanager
 from contextvars import ContextVar
+from decimal import Decimal, ROUND_HALF_UP, localcontext
 from datetime import date, datetime, timedelta, timezone
+from fractions import Fraction
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
+import sqlite3
 import stat
 from typing import Callable, TypeVar
 
@@ -25,6 +29,7 @@ from .publication.store import CorruptPublicationError, PublicationStore
 from .publication.validation import validate_category, validate_id
 
 MAX_FILE_BYTES = 16 * 1024 * 1024
+MAX_CONFERENCE_MIRROR_BYTES = 256 * 1024 * 1024
 MAX_RESPONSE_BYTES = 256 * 1024
 # Asia/Shanghai has no DST; a fixed offset avoids depending on tzdata in the
 # read-only container, mirroring the myopenclaw digest.
@@ -135,6 +140,7 @@ class ReadOnlyQueries:
         *,
         visibility="delivered",
         funding_dir=None,
+        conference_stats_dir=None,
     ):
         self.root = Path(root)
         if visibility not in {"delivered", "generated"}:
@@ -146,6 +152,9 @@ class ReadOnlyQueries:
         self.store = _BoundedStore(self.root / "publications")
         self.deliveries = DeliveryStateStore(self.root / "deliveries")
         self.funding_dir = Path(funding_dir) if funding_dir is not None else None
+        self.conference_stats_dir = (
+            Path(conference_stats_dir) if conference_stats_dir is not None else None
+        )
 
     def _signature(self):
         """Observe existing files only; unlike a producer, never create a lock."""
@@ -181,6 +190,27 @@ class ReadOnlyQueries:
                 )
                 if len(entries) > 100000:
                     raise OSError("catalog exceeds scan limit")
+        if self.conference_stats_dir is not None:
+            base = self.conference_stats_dir
+            if base.is_symlink() or (base.exists() and not base.is_dir()):
+                raise OSError("invalid conference statistics directory")
+            mirror = base / "conference_stats.sqlite3"
+            if mirror.exists() or mirror.is_symlink():
+                if mirror.is_symlink():
+                    raise OSError("symlinked conference mirror")
+                info = mirror.stat()
+                if (
+                    not stat.S_ISREG(info.st_mode)
+                    or info.st_size > MAX_CONFERENCE_MIRROR_BYTES
+                ):
+                    raise OSError("invalid conference mirror")
+                entries.append(
+                    (
+                        "conference_stats/conference_stats.sqlite3",
+                        info.st_mtime_ns,
+                        info.st_size,
+                    )
+                )
         return sorted(entries)
 
     def _consistent(self, operation: Callable[[], T]) -> T:
@@ -557,3 +587,786 @@ class ReadOnlyQueries:
             raise QueryError("NOT_FOUND")
 
         return self._consistent(read)
+
+    # ------------------------------------------------------------------
+    # Conference statistics (generated-only, read-only archive mirror)
+    # ------------------------------------------------------------------
+    def _conference_require_generated(self):
+        if self.visibility != "generated":
+            raise QueryError("NOT_FOUND")
+
+    @staticmethod
+    def _conference_meta(snapshot):
+        return {
+            "snapshot_id": snapshot["snapshot_id"],
+            "source": snapshot["source"],
+            "display_name": snapshot["display_name"],
+            "snapshot_date": snapshot["snapshot_date"],
+            "track": snapshot["track"],
+            "denominator_papers": snapshot["denominator_papers"],
+            "record_count": snapshot["record_count"],
+            "duplicate_records": snapshot["duplicate_records"],
+            "provider": snapshot["provider"],
+            "program_url": snapshot["program_url"],
+            "feed_sha256": snapshot["feed_sha256"],
+        }
+
+    @staticmethod
+    def _conference_institution_payload(row):
+        return {
+            "rank": row["rank"],
+            "institution": row["institution"],
+            "papers": row["papers"],
+            "fractional_papers": row["fractional_papers"],
+            "pct_of_papers": row["pct_of_papers"],
+            "unmapped": bool(row["unmapped"]),
+            "country": row["country"],
+            "sector": row["sector"],
+        }
+
+    @contextmanager
+    def _conference_connection(self):
+        if self.conference_stats_dir is None:
+            raise QueryError("CONTENT_UNAVAILABLE")
+        directory = self.conference_stats_dir
+        if directory.is_symlink() or not directory.is_dir():
+            raise QueryError("CONTENT_UNAVAILABLE")
+        path = directory / "conference_stats.sqlite3"
+        fd = None
+        connection = None
+        try:
+            fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+            info = os.fstat(fd)
+            if (
+                not stat.S_ISREG(info.st_mode)
+                or info.st_size > MAX_CONFERENCE_MIRROR_BYTES
+            ):
+                raise QueryError("CONTENT_UNAVAILABLE")
+            fd_path = (
+                f"/dev/fd/{fd}" if os.path.exists("/dev/fd") else f"/proc/self/fd/{fd}"
+            )
+            connection = sqlite3.connect(
+                f"file:{fd_path}?mode=ro&immutable=1", uri=True, timeout=5.0
+            )
+        except QueryError:
+            raise
+        except (OSError, sqlite3.Error):
+            raise QueryError("CONTENT_UNAVAILABLE") from None
+        finally:
+            if connection is None and fd is not None:
+                os.close(fd)
+                fd = None
+        connection.row_factory = sqlite3.Row
+        try:
+            yield connection
+        except QueryError:
+            raise
+        except sqlite3.Error:
+            raise QueryError("CONTENT_UNAVAILABLE") from None
+        finally:
+            connection.close()
+            if fd is not None:
+                os.close(fd)
+
+    @staticmethod
+    def _resolve_conference_snapshot(connection, source, snapshot_date):
+        clauses = []
+        params = []
+        if source is not None:
+            clauses.append("source = ?")
+            params.append(source)
+        if snapshot_date is not None:
+            clauses.append("snapshot_date = ?")
+            params.append(snapshot_date)
+        where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
+        row = connection.execute(
+            "SELECT * FROM archive_snapshots"
+            + where
+            + " ORDER BY snapshot_date DESC, fetched_at_ms DESC, source ASC, "
+            "track ASC LIMIT 1",
+            params,
+        ).fetchone()
+        if row is None:
+            raise QueryError("NOT_FOUND")
+        return dict(row)
+
+    @staticmethod
+    def _conference_delta(connection, snapshot, canonical, fields):
+        previous_row = connection.execute(
+            "SELECT * FROM archive_snapshots WHERE source = ? "
+            "AND snapshot_date < ? ORDER BY snapshot_date DESC, "
+            "fetched_at_ms DESC LIMIT 1",
+            (snapshot["source"], snapshot["snapshot_date"]),
+        ).fetchone()
+        if previous_row is None:
+            return {
+                "previous_snapshot_date": None,
+                "first_snapshot": True,
+                "added_papers": 0,
+                "removed_papers": 0,
+                "top_institutions_entered": [],
+                "top_institutions_dropped": [],
+                "top_fields_entered": [],
+                "top_fields_dropped": [],
+            }
+        previous = dict(previous_row)
+        current_ids = {
+            row["paper_id"]
+            for row in connection.execute(
+                "SELECT paper_id FROM archive_papers WHERE snapshot_id = ?",
+                (snapshot["snapshot_id"],),
+            )
+        }
+        previous_ids = {
+            row["paper_id"]
+            for row in connection.execute(
+                "SELECT paper_id FROM archive_papers WHERE snapshot_id = ?",
+                (previous["snapshot_id"],),
+            )
+        }
+        previous_institutions = [
+            dict(row)
+            for row in connection.execute(
+                "SELECT * FROM archive_institutions WHERE snapshot_id = ? "
+                "AND unmapped = 0 ORDER BY papers DESC, "
+                "CAST(fractional_papers AS REAL) DESC, institution ASC",
+                (previous["snapshot_id"],),
+            )
+        ]
+        previous_fields = [
+            dict(row)
+            for row in connection.execute(
+                "SELECT field, papers FROM archive_fields WHERE snapshot_id = ? "
+                "ORDER BY papers DESC, field ASC",
+                (previous["snapshot_id"],),
+            )
+        ]
+        current_top_institutions = [row["institution"] for row in canonical[:10]]
+        previous_top_institutions = [
+            row["institution"] for row in previous_institutions[:10]
+        ]
+        current_top_fields = [
+            row["field"] for row in fields if row["field"] != "未分类"
+        ][:10]
+        previous_top_fields = [
+            row["field"] for row in previous_fields if row["field"] != "未分类"
+        ][:10]
+        return {
+            "previous_snapshot_date": previous["snapshot_date"],
+            "first_snapshot": False,
+            "added_papers": len(current_ids - previous_ids),
+            "removed_papers": len(previous_ids - current_ids),
+            "top_institutions_entered": [
+                name
+                for name in current_top_institutions
+                if name not in previous_top_institutions
+            ],
+            "top_institutions_dropped": [
+                name
+                for name in previous_top_institutions
+                if name not in current_top_institutions
+            ],
+            "top_fields_entered": [
+                field
+                for field in current_top_fields
+                if field not in previous_top_fields
+            ],
+            "top_fields_dropped": [
+                field
+                for field in previous_top_fields
+                if field not in current_top_fields
+            ],
+        }
+
+    def conference_overview(self, source=None, snapshot_date=None):
+        source = _conf_text(source, "source")
+        snapshot_date = _day(snapshot_date)
+        self._conference_require_generated()
+
+        def read():
+            with self._conference_connection() as connection:
+                snapshot = self._resolve_conference_snapshot(
+                    connection, source, snapshot_date
+                )
+                snapshot_id = snapshot["snapshot_id"]
+                fields = [
+                    dict(row)
+                    for row in connection.execute(
+                        "SELECT field, field_group, papers FROM archive_fields "
+                        "WHERE snapshot_id = ? ORDER BY papers DESC, field ASC",
+                        (snapshot_id,),
+                    )
+                ]
+                institutions = [
+                    dict(row)
+                    for row in connection.execute(
+                        "SELECT * FROM archive_institutions WHERE snapshot_id = ?",
+                        (snapshot_id,),
+                    )
+                ]
+                canonical = [row for row in institutions if not row["unmapped"]]
+                canonical.sort(
+                    key=lambda row: (
+                        row["rank"],
+                        -row["papers"],
+                        -_conf_fraction(row["fractional_papers"]),
+                        row["institution"],
+                    )
+                )
+                unmapped_rows = [row for row in institutions if row["unmapped"]]
+                unmapped_rows.sort(
+                    key=lambda row: (
+                        -row["papers"],
+                        -_conf_fraction(row["fractional_papers"]),
+                        row["institution"],
+                    )
+                )
+                denominator = int(snapshot["denominator_papers"])
+                shares = [
+                    row
+                    for row in connection.execute(
+                        "SELECT institution, share FROM archive_paper_institutions "
+                        "WHERE snapshot_id = ?",
+                        (snapshot_id,),
+                    )
+                ]
+                flags = {
+                    row["institution"]: bool(row["unmapped"]) for row in institutions
+                }
+                sectors_by_institution = {
+                    row["institution"]: row["sector"] for row in canonical
+                }
+                canonical_fractional = Fraction(0)
+                unmapped_fractional = Fraction(0)
+                sector_fractional = {}
+                for row in shares:
+                    share = _conf_fraction(row["share"])
+                    if flags.get(row["institution"], False):
+                        unmapped_fractional += share
+                    else:
+                        canonical_fractional += share
+                        sector = sectors_by_institution.get(row["institution"], "")
+                        if sector:
+                            sector_fractional[sector] = (
+                                sector_fractional.get(sector, Fraction(0)) + share
+                            )
+                known_fractional = canonical_fractional + unmapped_fractional
+                if known_fractional > denominator:
+                    raise QueryError("CONTENT_UNAVAILABLE")
+                unknown_fractional = Fraction(denominator) - known_fractional
+                field_groups = {}
+                for row in fields:
+                    group = row["field_group"]
+                    field_groups[group] = field_groups.get(group, 0) + int(
+                        row["papers"]
+                    )
+                field_items = [
+                    {
+                        "field": row["field"],
+                        "field_group": row["field_group"],
+                        "papers": int(row["papers"]),
+                        "pct_of_papers": _conf_pct(int(row["papers"]), denominator),
+                    }
+                    for row in fields
+                ]
+                field_group_items = [
+                    {
+                        "field_group": group,
+                        "papers": papers,
+                        "pct_of_papers": _conf_pct(papers, denominator),
+                    }
+                    for group, papers in sorted(
+                        field_groups.items(), key=lambda item: (-item[1], item[0])
+                    )
+                ]
+                return {
+                    **self._conference_meta(snapshot),
+                    "canonical_institution_count": len(canonical),
+                    "unmapped_institution_count": len(unmapped_rows),
+                    "field_count": len(fields),
+                    "topic_missing_papers": sum(
+                        int(row["papers"]) for row in fields if row["field"] == "未分类"
+                    ),
+                    "fractional_totals": {
+                        "known": _conf_format(known_fractional),
+                        "canonical": _conf_format(canonical_fractional),
+                        "unmapped": _conf_format(unmapped_fractional),
+                        "unknown": _conf_format(unknown_fractional),
+                    },
+                    "fields": field_items,
+                    "field_groups": field_group_items,
+                    "top_institutions": [
+                        self._conference_institution_payload(row)
+                        for row in canonical[:10]
+                    ],
+                    "sectors": {
+                        sector: {
+                            "fractional": _conf_format(share),
+                            "pct_of_denominator": _conf_share_pct(share, denominator),
+                        }
+                        for sector, share in sorted(
+                            sector_fractional.items(),
+                            key=lambda item: (-item[1], item[0]),
+                        )
+                    },
+                    "unmapped": {
+                        "institution_count": len(unmapped_rows),
+                        "fractional": _conf_format(unmapped_fractional),
+                        "pct_of_denominator": _conf_share_pct(
+                            unmapped_fractional, denominator
+                        ),
+                        "top": [
+                            {
+                                "institution": row["institution"],
+                                "papers": int(row["papers"]),
+                                "fractional_papers": row["fractional_papers"],
+                            }
+                            for row in unmapped_rows[:10]
+                        ],
+                    },
+                    "delta": self._conference_delta(
+                        connection, snapshot, canonical, fields
+                    ),
+                }
+
+        return self._consistent(read)
+
+    def list_conference_institutions(
+        self,
+        query=None,
+        field=None,
+        limit=50,
+        cursor=None,
+        source=None,
+        snapshot_date=None,
+        unmapped=False,
+    ):
+        query = _conf_text(query, "query")
+        field = _conf_text(field, "field")
+        source = _conf_text(source, "source")
+        snapshot_date = _day(snapshot_date)
+        if type(unmapped) is not bool:
+            raise QueryError("INVALID_ARGUMENT")
+        _limit(limit, 200)
+        self._conference_require_generated()
+
+        def read():
+            with self._conference_connection() as connection:
+                snapshot = self._resolve_conference_snapshot(
+                    connection, source, snapshot_date
+                )
+                snapshot_id = snapshot["snapshot_id"]
+                rows = [
+                    dict(row)
+                    for row in connection.execute(
+                        "SELECT * FROM archive_institutions WHERE snapshot_id = ? "
+                        "AND unmapped = ?",
+                        (snapshot_id, 1 if unmapped else 0),
+                    )
+                ]
+                if field is not None:
+                    allowed = {
+                        row["institution"]
+                        for row in connection.execute(
+                            "SELECT DISTINCT pi.institution "
+                            "FROM archive_paper_institutions pi JOIN archive_papers p "
+                            "ON p.snapshot_id = pi.snapshot_id "
+                            "AND p.paper_id = pi.paper_id "
+                            "WHERE pi.snapshot_id = ? AND p.field = ?",
+                            (snapshot_id, field),
+                        )
+                    }
+                    rows = [row for row in rows if row["institution"] in allowed]
+                if query is not None:
+                    needle = query.casefold()
+                    rows = [
+                        row for row in rows if needle in row["institution"].casefold()
+                    ]
+                if unmapped:
+                    rows.sort(
+                        key=lambda row: (
+                            -row["papers"],
+                            -_conf_fraction(row["fractional_papers"]),
+                            row["institution"],
+                        )
+                    )
+                else:
+                    rows.sort(
+                        key=lambda row: (
+                            row["rank"],
+                            -row["papers"],
+                            -_conf_fraction(row["fractional_papers"]),
+                            row["institution"],
+                        )
+                    )
+                payload = [self._conference_institution_payload(row) for row in rows]
+                version = _digest(payload)
+                scope = [
+                    "conference-institutions",
+                    snapshot_id,
+                    query,
+                    field,
+                    unmapped,
+                ]
+                offset = _page(cursor, scope, version, len(payload))
+                next_offset = offset + limit
+                return {
+                    **self._conference_meta(snapshot),
+                    "institutions": payload[offset:next_offset],
+                    "total": len(payload),
+                    "next_cursor": (
+                        _cursor(scope, version, next_offset)
+                        if next_offset < len(payload)
+                        else None
+                    ),
+                }
+
+        return self._consistent(read)
+
+    def get_conference_institution(
+        self,
+        institution,
+        limit=20,
+        source=None,
+        snapshot_date=None,
+    ):
+        institution = _conf_text(institution, "institution")
+        source = _conf_text(source, "source")
+        snapshot_date = _day(snapshot_date)
+        _limit(limit, 100)
+        self._conference_require_generated()
+
+        def read():
+            with self._conference_connection() as connection:
+                snapshot = self._resolve_conference_snapshot(
+                    connection, source, snapshot_date
+                )
+                snapshot_id = snapshot["snapshot_id"]
+                row = connection.execute(
+                    "SELECT * FROM archive_institutions WHERE snapshot_id = ? "
+                    "AND institution = ? AND unmapped = 0",
+                    (snapshot_id, institution),
+                ).fetchone()
+                if row is None:
+                    raise QueryError("NOT_FOUND")
+                row = dict(row)
+                fields = [
+                    {"field": item["field"], "papers": item["papers"]}
+                    for item in connection.execute(
+                        "SELECT field, papers FROM archive_institution_fields "
+                        "WHERE snapshot_id = ? AND institution = ? "
+                        "ORDER BY papers DESC, field ASC",
+                        (snapshot_id, institution),
+                    )
+                ]
+                papers = [
+                    {
+                        "paper_id": item["paper_id"],
+                        "title": item["title"],
+                        "field": item["field"],
+                        "field_group": item["field_group"],
+                        "presentation": item["presentation"],
+                        "source_url": item["source_url"],
+                    }
+                    for item in connection.execute(
+                        "SELECT p.paper_id, p.title, p.field, p.field_group, "
+                        "p.presentation, p.source_url "
+                        "FROM archive_paper_institutions pi JOIN archive_papers p "
+                        "ON p.snapshot_id = pi.snapshot_id "
+                        "AND p.paper_id = pi.paper_id "
+                        "WHERE pi.snapshot_id = ? AND pi.institution = ? "
+                        "AND pi.unmapped = 0 ORDER BY p.paper_id ASC LIMIT ?",
+                        (snapshot_id, institution, limit),
+                    )
+                ]
+                return {
+                    **self._conference_meta(snapshot),
+                    "institution": self._conference_institution_payload(row),
+                    "fields": fields,
+                    "papers": papers,
+                    "papers_total": row["papers"],
+                }
+
+        return self._consistent(read)
+
+    def list_conference_fields(
+        self,
+        query=None,
+        limit=50,
+        cursor=None,
+        source=None,
+        snapshot_date=None,
+    ):
+        query = _conf_text(query, "query")
+        source = _conf_text(source, "source")
+        snapshot_date = _day(snapshot_date)
+        _limit(limit, 200)
+        self._conference_require_generated()
+
+        def read():
+            with self._conference_connection() as connection:
+                snapshot = self._resolve_conference_snapshot(
+                    connection, source, snapshot_date
+                )
+                snapshot_id = snapshot["snapshot_id"]
+                denominator = int(snapshot["denominator_papers"])
+                rows = [
+                    dict(row)
+                    for row in connection.execute(
+                        "SELECT field, field_group, papers FROM archive_fields "
+                        "WHERE snapshot_id = ? ORDER BY papers DESC, field ASC",
+                        (snapshot_id,),
+                    )
+                ]
+                if query is not None:
+                    needle = query.casefold()
+                    rows = [
+                        row
+                        for row in rows
+                        if needle in row["field"].casefold()
+                        or needle in row["field_group"].casefold()
+                    ]
+                payload = [
+                    {
+                        "field": row["field"],
+                        "field_group": row["field_group"],
+                        "papers": int(row["papers"]),
+                        "pct_of_papers": _conf_pct(int(row["papers"]), denominator),
+                    }
+                    for row in rows
+                ]
+                version = _digest(payload)
+                scope = ["conference-fields", snapshot_id, query]
+                offset = _page(cursor, scope, version, len(payload))
+                next_offset = offset + limit
+                return {
+                    **self._conference_meta(snapshot),
+                    "fields": payload[offset:next_offset],
+                    "total": len(payload),
+                    "next_cursor": (
+                        _cursor(scope, version, next_offset)
+                        if next_offset < len(payload)
+                        else None
+                    ),
+                }
+
+        return self._consistent(read)
+
+    def get_conference_field(
+        self,
+        field,
+        limit=20,
+        source=None,
+        snapshot_date=None,
+    ):
+        field = _conf_text(field, "field")
+        source = _conf_text(source, "source")
+        snapshot_date = _day(snapshot_date)
+        _limit(limit, 100)
+        self._conference_require_generated()
+
+        def read():
+            with self._conference_connection() as connection:
+                snapshot = self._resolve_conference_snapshot(
+                    connection, source, snapshot_date
+                )
+                snapshot_id = snapshot["snapshot_id"]
+                denominator = int(snapshot["denominator_papers"])
+                row = connection.execute(
+                    "SELECT field, field_group, papers FROM archive_fields "
+                    "WHERE snapshot_id = ? AND field = ?",
+                    (snapshot_id, field),
+                ).fetchone()
+                if row is None:
+                    raise QueryError("NOT_FOUND")
+                row = dict(row)
+                institutions = [
+                    {
+                        "institution": item["institution"],
+                        "papers": item["papers"],
+                    }
+                    for item in connection.execute(
+                        "SELECT institution, papers FROM archive_institution_fields "
+                        "WHERE snapshot_id = ? AND field = ? "
+                        "ORDER BY papers DESC, institution ASC LIMIT ?",
+                        (snapshot_id, field, limit),
+                    )
+                ]
+                papers = [
+                    {
+                        "paper_id": item["paper_id"],
+                        "title": item["title"],
+                        "field": item["field"],
+                        "field_group": item["field_group"],
+                        "presentation": item["presentation"],
+                        "source_url": item["source_url"],
+                    }
+                    for item in connection.execute(
+                        "SELECT paper_id, title, field, field_group, presentation, "
+                        "source_url FROM archive_papers WHERE snapshot_id = ? "
+                        "AND field = ? ORDER BY paper_id ASC LIMIT ?",
+                        (snapshot_id, field, limit),
+                    )
+                ]
+                return {
+                    **self._conference_meta(snapshot),
+                    "field": {
+                        "field": row["field"],
+                        "field_group": row["field_group"],
+                        "papers": int(row["papers"]),
+                        "pct_of_papers": _conf_pct(int(row["papers"]), denominator),
+                    },
+                    "institutions": institutions,
+                    "papers": papers,
+                    "papers_total": row["papers"],
+                }
+
+        return self._consistent(read)
+
+    def search_conference_papers(
+        self,
+        query=None,
+        field=None,
+        institution=None,
+        presentation=None,
+        limit=20,
+        cursor=None,
+        source=None,
+        snapshot_date=None,
+    ):
+        query = _conf_text(query, "query")
+        field = _conf_text(field, "field")
+        institution = _conf_text(institution, "institution")
+        presentation = _conf_text(presentation, "presentation")
+        source = _conf_text(source, "source")
+        snapshot_date = _day(snapshot_date)
+        _limit(limit, 100)
+        self._conference_require_generated()
+
+        def read():
+            with self._conference_connection() as connection:
+                snapshot = self._resolve_conference_snapshot(
+                    connection, source, snapshot_date
+                )
+                snapshot_id = snapshot["snapshot_id"]
+                clauses = ["p.snapshot_id = ?"]
+                params = [snapshot_id]
+                if field is not None:
+                    clauses.append("p.field = ?")
+                    params.append(field)
+                if presentation is not None:
+                    clauses.append("lower(p.presentation) = ?")
+                    params.append(presentation.casefold())
+                if query is not None:
+                    clauses.append("lower(p.title) LIKE ? ESCAPE '\\'")
+                    params.append(_conf_like(query.casefold()))
+                if institution is not None:
+                    clauses.append(
+                        "EXISTS (SELECT 1 FROM archive_paper_institutions pi "
+                        "WHERE pi.snapshot_id = p.snapshot_id "
+                        "AND pi.paper_id = p.paper_id AND pi.institution = ?)"
+                    )
+                    params.append(institution)
+                rows = [
+                    dict(row)
+                    for row in connection.execute(
+                        "SELECT p.paper_id, p.title, p.field, p.field_group, "
+                        "p.presentation, p.source_url, p.author_count, "
+                        "p.unknown_authors FROM archive_papers p WHERE "
+                        + " AND ".join(clauses)
+                        + " ORDER BY p.paper_id ASC",
+                        params,
+                    )
+                ]
+                version = _digest(rows)
+                scope = [
+                    "conference-papers",
+                    snapshot_id,
+                    query,
+                    field,
+                    institution,
+                    presentation,
+                ]
+                offset = _page(cursor, scope, version, len(rows))
+                next_offset = offset + limit
+                page = rows[offset:next_offset]
+                ids = [row["paper_id"] for row in page]
+                institutions_by_paper = {}
+                if ids:
+                    placeholders = ", ".join("?" for _ in ids)
+                    for item in connection.execute(
+                        "SELECT paper_id, institution, unmapped, share "
+                        "FROM archive_paper_institutions WHERE snapshot_id = ? "
+                        "AND paper_id IN (" + placeholders + ") "
+                        "ORDER BY paper_id ASC, institution ASC",
+                        [snapshot_id, *ids],
+                    ):
+                        institutions_by_paper.setdefault(item["paper_id"], []).append(
+                            {
+                                "institution": item["institution"],
+                                "unmapped": bool(item["unmapped"]),
+                                "share": item["share"],
+                            }
+                        )
+                papers = []
+                for row in page:
+                    papers.append(
+                        {
+                            **row,
+                            "institutions": institutions_by_paper.get(
+                                row["paper_id"], []
+                            ),
+                        }
+                    )
+                return {
+                    **self._conference_meta(snapshot),
+                    "papers": papers,
+                    "total": len(rows),
+                    "next_cursor": (
+                        _cursor(scope, version, next_offset)
+                        if next_offset < len(rows)
+                        else None
+                    ),
+                }
+
+        return self._consistent(read)
+
+
+def _conf_text(value, name, *, maximum=256):
+    if value is None:
+        return None
+    if not isinstance(value, str) or not value.strip() or len(value) > maximum:
+        raise QueryError("INVALID_ARGUMENT")
+    return value.strip()
+
+
+def _conf_fraction(value):
+    try:
+        result = Fraction(str(value))
+    except (ValueError, ZeroDivisionError):
+        raise QueryError("CONTENT_UNAVAILABLE") from None
+    if result < 0:
+        raise QueryError("CONTENT_UNAVAILABLE")
+    return result
+
+
+def _conf_format(value, places=6):
+    with localcontext() as context:
+        context.prec = 60
+        decimal_value = Decimal(value.numerator) / Decimal(value.denominator)
+        quantum = Decimal(1).scaleb(-places)
+        rounded = decimal_value.quantize(quantum, rounding=ROUND_HALF_UP)
+        return format(rounded, f".{places}f")
+
+
+def _conf_pct(count, denominator):
+    return _conf_format(Fraction(int(count) * 100, denominator), 2)
+
+
+def _conf_share_pct(share, denominator):
+    return _conf_format(Fraction(share * 100, denominator), 2)
+
+
+def _conf_like(value):
+    escaped = value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return "%" + escaped + "%"

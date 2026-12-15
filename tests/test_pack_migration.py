@@ -21,6 +21,10 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 SNAPSHOT = Path(__file__).parent / "fixtures" / "sources_pre_split.json"
 INJECTED = {"pack", "level", "disciplines", "note", "verified_at"}
 
+# Issue #106 adds an opt-in statistics block to the finished NeurIPS 2026
+# source.  No other migrated source may gain fields.
+ALLOWED_NEW_FIELDS = {"openreview_neurips_2026": {"stats"}}
+
 # Phase 6 moves exactly one source into the funding pipeline.  The values are
 # (old, new): the old value must still match the snapshot, so a second drift in
 # any other direction is still a migration bug.
@@ -168,11 +172,27 @@ def test_no_original_field_was_invented():
     extra = []
     for original in _snapshot():
         merged = loaded[original["name"]]
-        allowed = set(PHASE6_OVERRIDES.get(original["name"], {}))
+        allowed = set(PHASE6_OVERRIDES.get(original["name"], {})) | (
+            ALLOWED_NEW_FIELDS.get(original["name"], set())
+        )
         added = set(merged) - set(original) - INJECTED - allowed
         if added:
             extra.append(f"{original['name']}: {sorted(added)}")
     assert extra == [], extra
+
+
+def test_neurips_source_carries_the_opt_in_stats_config():
+    stats = _loaded_by_name()["openreview_neurips_2026"]["stats"]
+
+    assert stats["enabled"] is True
+    assert stats["provider"] == "virtual_program_json"
+    assert stats["program_url"] == (
+        "https://neurips.cc/static/virtual/data/" "neurips-2026-orals-posters.json"
+    )
+    assert stats["main_tracks"] == [
+        "https://openreview.net/group?id=NeurIPS.cc/2026/Conference"
+    ]
+    assert stats["accepted_prefix"] == "Accept"
 
 
 def test_the_seven_disabled_sources_stay_disabled():
