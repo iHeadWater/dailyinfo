@@ -134,7 +134,15 @@ feed uid; when a duplicate row omits `topic`, or event rows disagree on topic,
 the row whose `eventtype` matches the winning presentation supplies the field
 (titles and non-empty author lists that conflict fail the run). Alias mappings
 derived by the documented subunit/composite rules are marked `curated=0` in the
-alias audit table; only direct curated-table hits are `curated=1`. 机构归一的顺序是：完整串在 `canonical`/`aliases` 中精确匹配；大小写/空白归一后匹配；若第一个逗号分段以 `department`/`school`/`college`/`faculty`/`institute`/`center`/`centre`/`laboratory`/`lab`/`division`/`group`/`unit`/`program`/`programme`/`chair` 开头，则尝试用剩余部分匹配；最后按逗号、分号或 `&` 拆分，且只有当所有分段都命中别名表时才拆分；都不命中则保留清理后的原始串并标为 `unmapped`。形似但不在表中的机构不合并。The briefing is only rebuilt when a snapshot changed;
+alias audit table; only direct curated-table hits are `curated=1`. Institution
+normalization first tries an exact match against `canonical`/`aliases`, then a
+case/whitespace-normalized match. If the first comma-separated segment starts
+with `department`/`school`/`college`/`faculty`/`institute`/`center`/`centre`/
+`laboratory`/`lab`/`division`/`group`/`unit`/`program`/`programme`/`chair`, it
+tries the remaining text. Finally it splits on commas, semicolons, or `&`, and
+splits only when every segment resolves; lookalikes not in the table are not
+merged, and an unresolved string is kept as the cleaned raw value with
+`unmapped=1`. The briefing is only rebuilt when a snapshot changed;
 existing snapshots are never deleted. Scheduling is still manual or external
 until follow-up #101. The canonical briefing body starts with a deterministic
 overview; snapshot-day publication rules and source/denominator metadata are in

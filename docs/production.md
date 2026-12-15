@@ -40,9 +40,10 @@ docker compose up -d
 | `full`（默认） | `deploy/crontab.full` | 6 个 run + 3 个 Discord push；需要 `.env` 里的 `DISCORD_BOT_TOKEN` |
 | `collect` | `deploy/crontab.collect` | 只跑 6 个 run，不推送；供只经 MCP 消费的部署使用 |
 
-> 当前 crontab 覆盖 pipeline 1–5 和 7（funding，04:45，不推 Discord）。Pipeline 6（OpenReview 会议）尚未接入
-> scheduler，需手动执行 `dailyinfo run -p 6` / `dailyinfo push -c conference`，
-> 或由外部 cron 触发；follow-up 见 #101。
+> 当前 crontab 覆盖 pipeline 1–5 和 7（funding，04:45，不推 Discord）。Pipeline 6（OpenReview 会议）
+> 尚未接入 scheduler，需手动执行 `dailyinfo run -p 6`（其中包含已启用的会议统计阶段）/
+> `dailyinfo push -c conference`，或用 `dailyinfo conference-stats` 显式重建统计快照，或由
+> 外部 cron 触发；follow-up 见 #101。
 >
 > funding 只把通知正文 URL 当作台账键：SSO/CAS 登录链接在解析阶段就会被跳过，
 > 历史台账里的登录键会在下次运行时清理。没有截止日的通知按源发布日期只保留
@@ -188,8 +189,9 @@ docker compose up -d
 
 所有 bind mount 都使用 `create_host_path: false`，因此上述目录必须事先存在，
 否则 `docker compose up -d` 会在创建容器时失败。脚本还会给 scheduler/collector
-以 UID 33 写权限，并把 `publications`、`deliveries` 设为 GID 10001 的 setgid
-目录供 MCP 只读。macOS 上 Docker Desktop 自行映射所有权，脚本只创建目录。
+以 UID 33 写权限，并把 `publications`、`deliveries`、`funding`、`conference/stats`
+设为 GID 10001 的 setgid 目录供 MCP 只读；`conference/stats` 也是 compose 的
+只读 bind mount。macOS 上 Docker Desktop 自行映射所有权，脚本只创建目录。
 
 ## 运行与排障
 
@@ -216,9 +218,12 @@ docker compose run --rm --entrypoint python collector \
 ## 权限
 
 scheduler 与 collector 以 UID 33 写入数据；MCP 以 UID 10001 只读挂载
-`publications/` 和 `deliveries/`。`DAILYINFO_PUBLICATION_GROUP_READ=1` 让新内容
-以 0640 写入 setgid、GID 10001 的目录。管理员仍需把 `publications/` 的组设为
+`publications/`、`deliveries/`、`funding/` 和 `conference/stats/`。
+`DAILYINFO_PUBLICATION_GROUP_READ=1` 让新内容（含会议统计导出与镜像）以 0640
+写入 setgid、GID 10001 的目录；未设置时为 0600。管理员仍需把上述目录的组设为
 10001 并启用 setgid，使新目录和新文件持续可读；这部分与旧部署相同。
+`conference/stats/` 的导出和镜像在未变化重跑时会自愈权限和过期内容；镜像只含
+`archive_*` 统计表，不含作者姓名、投稿或评审表。
 
 生产任务必须写 `freshrss/data`（首次运行会自动注册 RSS 订阅），因此整个数据根
 以读写方式挂载，而不是把 FreshRSS 数据库单独设为只读。

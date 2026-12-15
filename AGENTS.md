@@ -18,9 +18,10 @@ FreshRSS / 网页抓取 / API / OpenReview
 ```
 
 七条流水线互相独立：papers、ai_news、arxiv、code、resource、conference、funding。
-常规六类（含 funding）进入 canonical `PublicationStore`；会议投稿与公开评审进入独立
-`conference/conference.sqlite3`，只推每篇一句话的速览。funding 不推 Discord：
-台账与 canonical 简报供 MCP / Web 读取。
+七类内容（含 funding 与会议统计快照）进入 canonical `PublicationStore`；会议投稿、
+公开评审与 `archive_*` 统计快照进入独立 `conference/conference.sqlite3`，评审只推
+每篇一句话的速览。funding 不推 Discord；funding 台账与 canonical 简报、以及快照日的
+canonical `conference` 统计简报供 MCP / Web 读取。
 
 ---
 
@@ -35,7 +36,8 @@ FreshRSS / 网页抓取 / API / OpenReview
   `dailyinfo publish --sink web`（macOS 用 `deploy/launchd/install-web-publish.sh`；
   Linux 用 systemd timer/cron）。它需要宿主上的 Node 22、npm 和 git push 凭据。
 - pipeline 6（会议）尚未加入 `deploy/crontab.*`；在 follow-up #101 完成前手动运行
-  `dailyinfo run -p 6` / `dailyinfo push -c conference`，或加到外部 cron。
+  `dailyinfo run -p 6`（同时运行已启用的会议统计阶段）/ `dailyinfo push -c conference`，
+  或用 `dailyinfo conference-stats` 显式补跑统计，或加到外部 cron。
 - `dailyinfo install` 只校验 `.env`、建目录、装依赖，不写宿主 crontab。
 - 数据默认在 `~/.myagentdata/dailyinfo/`，可用 `DAILYINFO_DATA_ROOT` 覆盖。
   dailyinfo 本身不做备份；myopenclaw 等备份工具可直接覆盖该目录。
@@ -47,8 +49,9 @@ FreshRSS / 网页抓取 / API / OpenReview
 ```text
 ~/.myagentdata/dailyinfo/
 ├── freshrss/data/       # FreshRSS SQLite + 配置
-├── conference/          # OpenReview SQLite（投稿、回复、评审摘要）
-├── briefings/           # 待推送文件（papers/ai_news/arxiv/code/resource/conference）
+├── conference/          # OpenReview SQLite + archive_* 统计快照（schema v4）
+│   └── stats/           # 按快照导出的 CSV/JSON + 只读 MCP 镜像
+├── briefings/           # 待推送文件（papers/ai_news/arxiv/code/resource/conference/funding）
 ├── pushed/              # 推送后归档
 ├── publications/        # Canonical Publication v1 存储
 ├── deliveries/          # Discord/Web 独立投递状态
@@ -71,8 +74,9 @@ dailyinfo run -p 2   # ai_news
 dailyinfo run -p 3   # arxiv
 dailyinfo run -p 4   # code
 dailyinfo run -p 5   # resource
-dailyinfo run -p 6   # conference
+dailyinfo run -p 6   # conference（含已启用的统计阶段）
 dailyinfo run -p 7   # funding (no Discord)
+dailyinfo conference-stats   # 会议机构/领域统计快照；支持 --source/--snapshot-date/--force
 
 # Discord / Web
 dailyinfo push
@@ -98,7 +102,9 @@ uv run --group docs mkdocs build --strict
 ## 配置与环境
 
 所有信息源在 `config/sources.json`；类型为 `rss` / `api` / `scrape`，类别为
-`papers` / `ai_news` / `arxiv` / `code` / `resource` / `conference`。
+`papers` / `ai_news` / `arxiv` / `code` / `resource` / `conference` / `funding`。
+会议统计数据配置在 `config/packs/conference.json`，机构别名表为
+`config/institution_aliases.json`。
 
 Compose 直接读取项目 `.env`，没有独立的 `producer.env` / `push.env`。关键变量：
 
