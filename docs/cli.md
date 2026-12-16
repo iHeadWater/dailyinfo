@@ -143,8 +143,8 @@ tries the remaining text. Finally it splits on commas, semicolons, or `&`, and
 splits only when every segment resolves; lookalikes not in the table are not
 merged, and an unresolved string is kept as the cleaned raw value with
 `unmapped=1`. The briefing is only rebuilt when a snapshot changed;
-existing snapshots are never deleted. Scheduling is still manual or external
-until follow-up #101. The canonical briefing body starts with a deterministic
+existing snapshots are never deleted. Pipeline 6, including this statistics
+stage, is scheduled by the container scheduler at 05:00. The canonical briefing body starts with a deterministic
 overview; snapshot-day publication rules and source/denominator metadata are in
 `docs/publication-architecture.md` and `docs/mcp.md`.
 
@@ -319,9 +319,9 @@ Web 发布不在容器 crontab 里：它需要宿主上的 Node 22、npm 和 git
 
 Linux 主机用等价的 systemd timer / cron 跑同一条命令即可。容器只负责采集、生成和 Discord 推送。
 
-> Pipeline 6（会议）暂未加入 `deploy/crontab.*`。在 follow-up #101 完成前，需要手动运行 `dailyinfo run -p 6` 和 `dailyinfo push -c conference`，或自己加到外部 cron。Pipeline 7（资助通知）已排入 04:45；它不推 Discord，canonical 简报由 MCP 读取、由常规 Web 发布任务发布。
+> Pipeline 6（会议）已排入容器 scheduler 的 05:00（`run-job conference`），包含 OpenReview 会议投稿与已启用的会议统计阶段；统计生成的 canonical `conference` 不推 Discord，由常规 Web 发布任务发布。旧的会议评审速览 `dailyinfo push -c conference` 仍未自动调度，需要手动运行或外部 cron。Pipeline 7（资助通知）已排入 04:45；它不推 Discord，canonical 简报由 MCP 读取、由常规 Web 发布任务发布。
 
-外置调度示例（包含 pipeline 6）：
+外置调度示例（不使用自带 scheduler 时，包含 pipeline 6）：
 
 ```cron
 0 3 * * * cd /path/to/dailyinfo && python3 scripts/run_pipelines.py --pipeline 3 >> logs/pipeline3.log 2>&1

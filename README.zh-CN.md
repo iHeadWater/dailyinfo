@@ -193,7 +193,7 @@ docker compose exec scheduler python -m scripts.scheduler healthcheck
 | 定时 `run` / `push` | dailyinfo `scheduler` 容器(默认);外部 cron、myopenclaw 或 agent runtime 可选 |
 | 定时 Web 发布 | dailyinfo 宿主 launchd 任务(macOS 默认);Linux 用 systemd timer/cron |
 
-> pipeline 6(会议)目前还没有加入 `deploy/crontab.*`。在调度 follow-up 完成前,需要手动运行 `dailyinfo run -p 6`（同时运行已启用的会议统计阶段）和 `dailyinfo push -c conference`,或用 `dailyinfo conference-stats` 显式重建快照,或自己加到外部 cron。pipeline 7(资助通知)已排入 04:45，且刻意不推 Discord：canonical 简报通过 MCP 读取，并由常规 Web 发布任务发布。
+> pipeline 6(会议)已排入 `deploy/crontab.*` 的 05:00（`run-job conference`），运行 OpenReview 会议投稿与已启用的会议统计阶段；统计生成的 canonical `conference` 不推 Discord，由常规 Web 发布任务发布。旧的会议评审速览 `dailyinfo push -c conference` 仍未自动调度，需要手动运行或外部 cron。pipeline 7(资助通知)已排入 04:45，同样刻意不推 Discord。
 
 ## 文档
 

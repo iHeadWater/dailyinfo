@@ -37,13 +37,13 @@ docker compose up -d
 
 | 值 | crontab | 行为 |
 |---|---|---|
-| `full`（默认） | `deploy/crontab.full` | 6 个 run + 3 个 Discord push；需要 `.env` 里的 `DISCORD_BOT_TOKEN` |
-| `collect` | `deploy/crontab.collect` | 只跑 6 个 run，不推送；供只经 MCP 消费的部署使用 |
+| `full`（默认） | `deploy/crontab.full` | 7 个 run + 3 个 Discord push；需要 `.env` 里的 `DISCORD_BOT_TOKEN` |
+| `collect` | `deploy/crontab.collect` | 只跑 7 个 run，不推送；供只经 MCP 消费的部署使用 |
 
-> 当前 crontab 覆盖 pipeline 1–5 和 7（funding，04:45，不推 Discord）。Pipeline 6（OpenReview 会议）
-> 尚未接入 scheduler，需手动执行 `dailyinfo run -p 6`（其中包含已启用的会议统计阶段）/
-> `dailyinfo push -c conference`，或用 `dailyinfo conference-stats` 显式重建统计快照，或由
-> 外部 cron 触发；follow-up 见 #101。
+> 当前 crontab 覆盖 pipeline 1–7：pipeline 6（会议，05:00）运行 OpenReview 会议投稿与
+> 已启用的会议统计阶段；统计生成的 canonical `conference` 不推 Discord，由常规 Web
+> 发布任务发布。旧的会议评审速览 `dailyinfo push -c conference` 仍未自动调度，需要
+> 手动运行或外部 cron。
 >
 > funding 只把通知正文 URL 当作台账键：SSO/CAS 登录链接在解析阶段就会被跳过，
 > 历史台账里的登录键会在下次运行时清理。没有截止日的通知按源发布日期只保留

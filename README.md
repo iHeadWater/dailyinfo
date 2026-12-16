@@ -194,7 +194,7 @@ Production scheduling is owned by dailyinfo: the `scheduler` container reads `de
 | Timed `run` / `push` | dailyinfo `scheduler` container (default); external cron, myopenclaw, or agent runtime optional |
 | Timed Web publish | dailyinfo host launchd task (macOS default); systemd timer/cron on Linux |
 
-> Pipeline 6 (conference) is not yet part of `deploy/crontab.*`. Until the scheduler follow-up lands, run it manually with `dailyinfo run -p 6` (which also runs the enabled conference statistics stage) and `dailyinfo push -c conference`, use `dailyinfo conference-stats` to rebuild a snapshot explicitly, or add it to an external cron. Pipeline 7 (funding) is scheduled at 04:45 and deliberately has no Discord sink: its canonical briefing is read through the MCP and published by the normal web-publish task.
+> Pipeline 6 (conference) is scheduled at 05:00 in `deploy/crontab.*` (`run-job conference`) and runs OpenReview conference submissions plus enabled conference statistics; the canonical `conference` briefing has no Discord sink and is published by the normal web-publish task. The legacy conference review digest (`dailyinfo push -c conference`) remains manual/external-cron only. Pipeline 7 (funding) is scheduled at 04:45 and also has no Discord sink.
 
 ## Documentation
 

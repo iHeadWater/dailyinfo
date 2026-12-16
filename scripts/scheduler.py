@@ -103,6 +103,7 @@ JOB_SPECS: dict[str, JobSpec] = {
         JobSpec("papers", ("scripts.cli", "run", "-p", "1")),
         JobSpec("ai_news", ("scripts.cli", "run", "-p", "2")),
         JobSpec("funding", ("scripts.cli", "run", "-p", "7")),
+        JobSpec("conference", ("scripts.cli", "run", "-p", "6")),
         JobSpec(
             "push_early",
             ("scripts.cli", "push", "--categories", "ai_news,code,resource"),

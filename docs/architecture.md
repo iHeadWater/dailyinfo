@@ -136,7 +136,7 @@ Publication 依据独立 delivery state 实现正常重跑 no-op；`pushed/` 仍
   - Discord 只推 compact 一句话速览；详细文件推送后归档到 `pushed/conference/`
 - **Review signals**: 原始 rating/confidence、strong/controversial、decision、presentation、author response
 - **公开性**: 只存 `readers` 包含 `everyone` 的回复；每个会期必须声明 `reviews.rating_options`
-- **调度**: pipeline 6 暂未加入 `deploy/crontab.*`，目前需手动运行或由外部 cron 触发（follow-up #101）
+- **调度**: pipeline 6 已排入 `deploy/crontab.*` 的 05:00（`run-job conference`，含 OpenReview 会议投稿与已启用的统计阶段）；统计 canonical `conference` 不推 Discord，由 07:40 Web 发布任务发布；旧的会议评审速览 `dailyinfo push -c conference` 仍未自动调度
 
 ### Pipeline 7: Government Funding Notices
 - **Input**: NSFC / MOST via RSSHub；DLUT 科学技术研究院（`dlut_scidep`）详情页
