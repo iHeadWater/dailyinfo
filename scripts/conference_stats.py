@@ -1493,7 +1493,7 @@ def publish_conference_briefing(
                 why_it_matters=None,
                 authors=[],
                 tags=["conference", "stats"],
-                language="zh",
+                language="zh-CN",
                 retrieved_at=moment,
                 published_at=moment,
                 external_id=None,

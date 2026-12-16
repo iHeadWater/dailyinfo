@@ -561,6 +561,7 @@ def test_publish_conference_briefing_builds_bundle_and_voids_only_web(tmp_path):
     ]
     item = publication.items[0]
     assert item.authors == []
+    assert item.language == "zh-CN"
     assert item.source.url == PROGRAM_URL
     assert "NeurIPS 2026 主会共 3 篇" in publication.briefing.body
     assert "Some Author" not in publication.briefing.body
