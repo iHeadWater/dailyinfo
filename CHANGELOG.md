@@ -34,6 +34,10 @@ tag without a filled section here is rejected instead of shipping empty notes.
   conference statistics exports and the mirror; unchanged reruns repair
   missing/stale exports, mirror permissions/schema and briefings for every
   snapshot date.
+- Pipeline 6 (`run-job conference`) is now scheduled at 05:00 in both
+  `deploy/crontab.full` and `deploy/crontab.collect`; canonical conference
+  statistics remain Web/MCP only, and the legacy conference review digest
+  push remains manual.
 
 ### Fixed
 
@@ -41,6 +45,8 @@ tag without a filled section here is rejected instead of shipping empty notes.
   CSV formulas; feed identity/text fields are length-bounded, while MCP
   conference queries use bounded SQL reads and cursor versions that include
   snapshot generation and Unicode case folding.
+- Conference statistics items are published with the canonical `zh-CN`
+  language so the Web content schema accepts them.
 
 ## [0.3.2] - 2026-11-15
 
