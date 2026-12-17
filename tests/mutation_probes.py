@@ -2538,6 +2538,46 @@ PROBES: tuple[Probe, ...] = (
             "::test_conference_queries_new_stats_sources_are_isolated_and_keep_defaults"
         ),
     ),
+    Probe(
+        label="an ambiguous uid collision with an alias row fails closed",
+        path="scripts/conference_program.py",
+        old='            if any(not accepted_rows[index]["forum_id"] for index in indices):',
+        new="            if False:",
+        test=(
+            "tests/test_conference_program.py"
+            "::test_alias_row_with_a_duplicate_uid_fails_instead_of_becoming_a_phantom_paper"
+        ),
+    ),
+    Probe(
+        label="successful stats-only sources count toward the pipeline result",
+        path="scripts/run_pipelines.py",
+        old='            if source.get("stats_only")',
+        new="            if False",
+        test=(
+            "tests/test_run_pipelines.py"
+            "::test_main_exits_zero_for_a_successful_stats_only_conference_run"
+        ),
+    ),
+    Probe(
+        label="push source loading excludes stats-only sources",
+        path="scripts/push_to_discord.py",
+        old='            and not source.get("stats_only")',
+        new="            and True",
+        test=(
+            "tests/test_push_to_discord.py"
+            "::test_conference_push_sources_exclude_stats_only_sources"
+        ),
+    ),
+    Probe(
+        label="build_digests defensively ignores explicitly passed stats-only sources",
+        path="scripts/conference_digest.py",
+        old='    source_list = [source for source in source_list if not source.get("stats_only")]',
+        new="    source_list = list(source_list)",
+        test=(
+            "tests/test_conference_digest.py"
+            "::test_build_digests_excludes_stats_only_sources_even_when_passed_explicitly"
+        ),
+    ),
 )
 
 

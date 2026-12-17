@@ -23,7 +23,9 @@ tag without a filled section here is rejected instead of shipping empty notes.
   event aliases (merging with the real poster row via `uid`) and takes title and
   author/affiliation metadata from the winning-presentation row for conflicting
   ICML Oral/Poster rows; conflicts between rows sharing the same winning
-  presentation still fail the snapshot.
+  presentation still fail the snapshot. Ambiguous uid/forum-id collisions with
+  alias or missing-forum rows fail closed instead of emitting phantom papers,
+  and legacy Discord conference push paths ignore stats-only sources.
 
 ## [0.3.3] - 2026-12-17
 

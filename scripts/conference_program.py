@@ -379,12 +379,13 @@ def normalize_program(data: dict, stats_cfg: dict) -> dict:
         }
         if len(distinct_forums) > 1:
             # A uid collision across different forum papers: keep those papers
-            # separate; only rows without any forum id may group by uid.
-            missing = [
-                index for index in indices if not accepted_rows[index]["forum_id"]
-            ]
-            for other in missing[1:]:
-                union(missing[0], other)
+            # separate.  A row without a real forum id (missing paper_url or a
+            # virtual event alias) cannot be attached to one of them, and must
+            # not become a uid-only phantom paper.
+            if any(not accepted_rows[index]["forum_id"] for index in indices):
+                raise ProgramFeedError(
+                    "accepted record uid matches multiple forum papers"
+                )
             continue
         for other in indices[1:]:
             union(indices[0], other)

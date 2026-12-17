@@ -2103,7 +2103,7 @@ def test_run_pipeline_conference_runs_stats_only_sources_without_review_sync(
         ],
     )
 
-    assert rp.run_pipeline_conference() == 0
+    assert rp.run_pipeline_conference() == 1
     assert calls and [item["name"] for item in calls[0]["source_cfgs"]] == [
         "iclr_2026_stats"
     ]
@@ -2111,6 +2111,48 @@ def test_run_pipeline_conference_runs_stats_only_sources_without_review_sync(
         "openreview_iclr_2027",
         "iclr_2026_stats",
     ]
+
+
+def test_main_exits_zero_for_a_successful_stats_only_conference_run(monkeypatch):
+    import sys
+
+    import run_pipelines as rp
+    import conference_stats
+
+    cfg = {
+        "sources": [
+            {
+                "name": "iclr_2026_stats",
+                "category": "conference",
+                "type": "api",
+                "enabled": True,
+                "stats_only": True,
+                "stats": {"enabled": True},
+            }
+        ]
+    }
+    monkeypatch.setattr(rp, "_load_sources", lambda: (cfg, {}, {}))
+    monkeypatch.setattr(rp, "SOURCE_FILTER", set())
+    monkeypatch.setattr(rp, "_conference_credentials_present", lambda: True)
+    monkeypatch.setattr(rp, "_get_glm_key", lambda: "")
+    monkeypatch.setattr(
+        rp, "_warn_if_fallback_looks_like_openrouter", lambda _model: None
+    )
+    monkeypatch.setattr(rp, "log", lambda _message: None)
+    monkeypatch.setattr(sys, "argv", ["run_pipelines.py", "--pipeline", "6"])
+    monkeypatch.setattr(
+        conference_stats,
+        "run_conference_stats",
+        lambda **_kwargs: [
+            {
+                "source": "iclr_2026_stats",
+                "status": "updated",
+                "snapshot_id": "iclr_2026_stats:2026-12-15:main",
+            }
+        ],
+    )
+
+    assert rp.main() == 0
 
 
 def test_run_pipeline_conference_counts_clean_sources(monkeypatch):

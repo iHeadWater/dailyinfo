@@ -590,6 +590,36 @@ def test_conference_digest_sources_exclude_stats_only_sources(monkeypatch):
     ]
 
 
+def test_build_digests_excludes_stats_only_sources_even_when_passed_explicitly(
+    tmp_path,
+):
+    import conference_digest as cd
+
+    directory = tmp_path / "conference"
+    path = _write_briefing(
+        directory,
+        "iclr_2026_stats",
+        "2026-11-07.md",
+        _briefing(_block("abc123")),
+    )
+    _write_sidecar(path, {"abc123": "做了测试工作；评审：肯定，方法清晰。"})
+
+    digests = cd.build_digests(
+        "2026-11-07",
+        sources=[
+            {
+                "name": "iclr_2026_stats",
+                "display_name": "ICLR 2026",
+                "stats_only": True,
+            }
+        ],
+        briefings_dir=directory,
+        generate=False,
+    )
+
+    assert digests == []
+
+
 def test_a_broken_pack_does_not_read_as_no_new_submissions(tmp_path, monkeypatch):
     """A bad pack is a new failure mode; it must raise, not look like a quiet day."""
     import pytest

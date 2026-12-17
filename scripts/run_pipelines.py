@@ -2559,6 +2559,11 @@ def run_pipeline_conference() -> int:
     if stats_sources:
         from conference_stats import run_conference_stats
 
+        stats_only_names = {
+            str(source.get("name") or "")
+            for source in stats_sources
+            if source.get("stats_only")
+        }
         try:
             results = run_conference_stats(
                 source_cfgs=stats_sources,
@@ -2570,6 +2575,12 @@ def run_pipeline_conference() -> int:
                     f"  stats {result.get('source', '?')}: "
                     f"{result.get('status', '?')} {detail}".rstrip()
                 )
+            completed += sum(
+                1
+                for result in results
+                if result.get("source") in stats_only_names
+                and result.get("status") in {"updated", "skipped"}
+            )
         except Exception as exc:
             failures.append(f"stats: {one_line(str(exc), '')}")
 

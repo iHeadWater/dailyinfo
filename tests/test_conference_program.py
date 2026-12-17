@@ -328,6 +328,23 @@ def test_conflicting_metadata_with_same_winning_presentation_still_fails():
         normalize_program(feed, _stats())
 
 
+def test_alias_row_with_a_duplicate_uid_fails_instead_of_becoming_a_phantom_paper():
+    feed = {
+        "results": [
+            _record("real-a", title="Paper A", uid="shared-uid"),
+            _record("real-b", title="Paper B", uid="shared-uid"),
+            _record(
+                "2026-Oral--1-a",
+                title="Phantom alias",
+                uid="shared-uid",
+            ),
+        ]
+    }
+
+    with pytest.raises(ProgramFeedError, match="multiple forum papers"):
+        normalize_program(feed, _stats())
+
+
 def test_uid_only_accepted_record_uses_the_uid_as_its_identifier():
     feed = {
         "results": [

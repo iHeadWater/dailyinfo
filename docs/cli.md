@@ -134,6 +134,8 @@ skips the source (use `--force` to rebuild, including after report/watchlist
 configuration changes). Duplicate event rows for one paper are merged by real
 forum id and feed uid; virtual event alias ids are not paper identities, so
 they merge with the real forum row through uid and the real forum id/URL win.
+If a uid belongs to multiple real forum papers, an alias or missing-forum row
+is ambiguous and fails the run instead of becoming a phantom paper.
 When event rows disagree on topic, the row whose `eventtype` matches the
 winning presentation supplies the field. Title and author/affiliation metadata
 also come from the winning-presentation row; conflicts between rows that share
