@@ -11,6 +11,8 @@ tag without a filled section here is rejected instead of shipping empty notes.
 
 ## [Unreleased]
 
+## [0.3.3] - 2026-12-17
+
 ### Added
 
 - Conference institution/field statistics snapshots: `dailyinfo conference-stats`
