@@ -2578,6 +2578,16 @@ PROBES: tuple[Probe, ...] = (
             "::test_build_digests_excludes_stats_only_sources_even_when_passed_explicitly"
         ),
     ),
+    Probe(
+        label="alias-only records fail instead of becoming uid papers",
+        path="scripts/conference_program.py",
+        old='        if not forum_ids and any(entry.get("alias_forum") for entry in entries):',
+        new="        if False:",
+        test=(
+            "tests/test_conference_program.py"
+            "::test_alias_only_record_without_a_real_forum_fails"
+        ),
+    ),
 )
 
 

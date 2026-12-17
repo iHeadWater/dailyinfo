@@ -125,7 +125,8 @@ ids such as `2026-Oral--...` are not paper identities, so they merge with the
 real forum row through `uid` and `source_url` keeps the real forum URL. If a
 `uid` belongs to multiple real forum papers, an alias or missing-forum row
 cannot be attached safely and the run fails rather than emitting a phantom
-paper. A
+paper. An alias row with no real forum partner also fails; it never becomes a
+uid-only paper or supplies `source_url`. A
 missing `topic` or conflicting event topics resolve to the row whose `eventtype`
 matches the winning presentation; title and author/affiliation metadata also
 come from the winning-presentation row. Conflicts between rows that share the

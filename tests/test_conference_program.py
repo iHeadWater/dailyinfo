@@ -345,6 +345,22 @@ def test_alias_row_with_a_duplicate_uid_fails_instead_of_becoming_a_phantom_pape
         normalize_program(feed, _stats())
 
 
+def test_alias_only_record_without_a_real_forum_fails():
+    feed = {
+        "results": [
+            _record(
+                "2026-Oral--1-a",
+                title="Alias only",
+                uid="unique-uid",
+                paper_url="https://openreview.net/forum?id=2026-Oral--1-a",
+            )
+        ]
+    }
+
+    with pytest.raises(ProgramFeedError, match="alias"):
+        normalize_program(feed, _stats())
+
+
 def test_uid_only_accepted_record_uses_the_uid_as_its_identifier():
     feed = {
         "results": [

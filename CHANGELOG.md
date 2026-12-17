@@ -25,7 +25,8 @@ tag without a filled section here is rejected instead of shipping empty notes.
   ICML Oral/Poster rows; conflicts between rows sharing the same winning
   presentation still fail the snapshot. Ambiguous uid/forum-id collisions with
   alias or missing-forum rows fail closed instead of emitting phantom papers,
-  and legacy Discord conference push paths ignore stats-only sources.
+  alias-only rows without a real forum partner also fail closed, and legacy
+  Discord conference push paths ignore stats-only sources.
 
 ## [0.3.3] - 2026-12-17
 

@@ -297,6 +297,7 @@ def normalize_program(data: dict, stats_cfg: dict) -> dict:
         paper_url = item.get("paper_url")
         stripped_url = ""
         forum_id = ""
+        alias_forum = False
         if isinstance(paper_url, str) and paper_url.strip():
             stripped_url = paper_url.strip()
             if len(stripped_url) > MAX_PAPER_URL_CHARS:
@@ -322,6 +323,7 @@ def normalize_program(data: dict, stats_cfg: dict) -> dict:
                 # uses a synthetic event id (e.g. 2026-Oral--11330-7ac2ef22)
                 # and the same uid as the real poster row.  It is an event
                 # alias, not a second paper.
+                alias_forum = True
                 forum_id = ""
         uid_raw = item.get("uid")
         uid = uid_raw.strip() if isinstance(uid_raw, str) else ""
@@ -338,6 +340,7 @@ def normalize_program(data: dict, stats_cfg: dict) -> dict:
                 "uid": uid,
                 "source_url": stripped_url,
                 "real_forum": bool(forum_id),
+                "alias_forum": alias_forum,
             }
         )
 
@@ -409,6 +412,10 @@ def normalize_program(data: dict, stats_cfg: dict) -> dict:
             if len(uids) != 1:
                 raise ProgramFeedError("accepted record is missing forum id")
             paper_id = uids[0]
+        if not forum_ids and any(entry.get("alias_forum") for entry in entries):
+            raise ProgramFeedError(
+                "accepted record uses a virtual event alias without a real forum id"
+            )
         titles: list[str] = []
         signatures: list[list[tuple[str, str]]] = []
         affiliations_by_row: list[list[list[str]]] = []
