@@ -2018,6 +2018,101 @@ def test_conference_sources_respect_enabled_and_source_filter(monkeypatch):
     assert [s["name"] for s in rp._conference_sources(cfg)] == ["c"]
 
 
+def test_conference_stats_sources_include_stats_only_and_respect_filter(monkeypatch):
+    import run_pipelines as rp
+
+    cfg = {
+        "sources": [
+            {
+                "name": "openreview_iclr_2027",
+                "category": "conference",
+                "type": "api",
+                "enabled": True,
+            },
+            {
+                "name": "iclr_2026_stats",
+                "category": "conference",
+                "type": "api",
+                "enabled": True,
+                "stats_only": True,
+                "stats": {"enabled": True},
+            },
+            {
+                "name": "icml_2026_stats",
+                "category": "conference",
+                "type": "api",
+                "enabled": True,
+                "stats_only": True,
+                "stats": {"enabled": False},
+            },
+        ]
+    }
+    monkeypatch.setattr(rp, "SOURCE_FILTER", set())
+    assert [s["name"] for s in rp._conference_sources(cfg)] == ["openreview_iclr_2027"]
+    assert [s["name"] for s in rp._conference_stats_sources(cfg)] == ["iclr_2026_stats"]
+
+    monkeypatch.setattr(rp, "SOURCE_FILTER", {"iclr_2026_stats"})
+    assert rp._conference_sources(cfg) == []
+    assert [s["name"] for s in rp._conference_stats_sources(cfg)] == ["iclr_2026_stats"]
+
+
+def test_run_pipeline_conference_runs_stats_only_sources_without_review_sync(
+    monkeypatch,
+):
+    import run_pipelines as rp
+    import conference_stats
+
+    cfg = {
+        "sources": [
+            {
+                "name": "openreview_iclr_2027",
+                "category": "conference",
+                "type": "api",
+                "enabled": True,
+            },
+            {
+                "name": "iclr_2026_stats",
+                "category": "conference",
+                "type": "api",
+                "enabled": True,
+                "stats_only": True,
+                "stats": {"enabled": True},
+            },
+        ]
+    }
+    monkeypatch.setattr(rp, "_load_sources", lambda: (cfg, {}, {}))
+    monkeypatch.setattr(rp, "SOURCE_FILTER", {"iclr_2026_stats"})
+    monkeypatch.setattr(rp, "_conference_credentials_present", lambda: True)
+
+    def fail_review_sync(*_args, **_kwargs):
+        raise AssertionError("stats-only source must not run review sync")
+
+    monkeypatch.setattr(rp, "sync_source", fail_review_sync)
+    monkeypatch.setattr(rp, "OpenReviewRuntime", fail_review_sync)
+    calls = []
+    monkeypatch.setattr(
+        conference_stats,
+        "run_conference_stats",
+        lambda **kwargs: calls.append(kwargs)
+        or [
+            {
+                "source": "iclr_2026_stats",
+                "status": "updated",
+                "snapshot_id": "iclr_2026_stats:2026-12-15:main",
+            }
+        ],
+    )
+
+    assert rp.run_pipeline_conference() == 0
+    assert calls and [item["name"] for item in calls[0]["source_cfgs"]] == [
+        "iclr_2026_stats"
+    ]
+    assert [item["name"] for item in calls[0]["publish_source_cfgs"]] == [
+        "openreview_iclr_2027",
+        "iclr_2026_stats",
+    ]
+
+
 def test_run_pipeline_conference_counts_clean_sources(monkeypatch):
     from types import SimpleNamespace
 

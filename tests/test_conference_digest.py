@@ -562,6 +562,34 @@ def test_an_unreadable_config_still_degrades_to_no_sources(tmp_path, monkeypatch
     assert cd._conference_sources() == []
 
 
+def test_conference_digest_sources_exclude_stats_only_sources(monkeypatch):
+    import conference_digest as cd
+
+    monkeypatch.setattr(
+        cd,
+        "load_config",
+        lambda _path: {
+            "sources": [
+                {
+                    "name": "openreview_iclr_2027",
+                    "category": "conference",
+                    "enabled": True,
+                },
+                {
+                    "name": "iclr_2026_stats",
+                    "category": "conference",
+                    "enabled": True,
+                    "stats_only": True,
+                },
+            ]
+        },
+    )
+
+    assert [source["name"] for source in cd._conference_sources()] == [
+        "openreview_iclr_2027"
+    ]
+
+
 def test_a_broken_pack_does_not_read_as_no_new_submissions(tmp_path, monkeypatch):
     """A bad pack is a new failure mode; it must raise, not look like a quiet day."""
     import pytest

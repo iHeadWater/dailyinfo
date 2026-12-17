@@ -108,20 +108,27 @@ Conference statistics (`dailyinfo conference-stats`, issue #106) is a separate
 stage in the same pipeline: a `virtual_program_json` provider fetches a venue's
 program JSON **directly** (not through FreshRSS/RSSHub; the same direct-input
 family as `openreview_provider.py`), dedupes accepted main-track papers by
-OpenReview forum id (falling back to the feed uid when an event row omits `paper_url`), resolves affiliations against `config/institution_aliases.json`,
+real OpenReview forum id (falling back to the feed uid when an event row omits
+`paper_url` or carries a virtual event alias id), resolves affiliations against `config/institution_aliases.json`,
 and writes append-only `archive_*` tables (schema v4) to the same
 `conference.sqlite3`. Unmapped affiliations are stored with `unmapped=1` and shown
 separately, never in canonical rankings. `conference` is now a canonical
 publication category: the snapshot-day briefing is `conference-{snapshot_date}`
 (not Discord), and the MCP reads the archive-only mirror at
 `conference/stats/conference_stats.sqlite3` through six `generated`-mode tools.
+The stats-enabled sources are `openreview_neurips_2026`, `iclr_2026_stats` and
+`icml_2026_stats`; the last two are `stats_only` sources over the ICLR/ICML 2026
+virtual-site program JSON and do not run OpenReview review sync.
 Existing submission/review tables are untouched by a stats failure. Event rows
-for one paper are merged by forum id and (when `paper_url` is missing) feed
-`uid`; a missing `topic` or conflicting event topics resolve to the row whose
-`eventtype` matches the winning presentation, while non-empty conflicting
-titles/authors fail the snapshot. `archive_aliases.curated=1` means a direct
-curated-table hit; mappings derived by the documented subunit/composite rules
-keep `curated=0`.
+for one paper are merged by real forum id and feed `uid`; virtual event alias
+ids such as `2026-Oral--...` are not paper identities, so they merge with the
+real forum row through `uid` and `source_url` keeps the real forum URL. A
+missing `topic` or conflicting event topics resolve to the row whose `eventtype`
+matches the winning presentation; title and author/affiliation metadata also
+come from the winning-presentation row. Conflicts between rows that share the
+winning presentation still fail the snapshot. `archive_aliases.curated=1` means
+a direct curated-table hit; mappings derived by the documented
+subunit/composite rules keep `curated=0`.
 
 Reviews use `details=replies` on the same submission page (no per-forum requests). Only replies whose `readers` contain `everyone` are stored, in the `reviews` table plus a derived `paper_review_summary`. The first review run stores a one-time sample of the latest `reviews.sample_limit` submissions (default 50) and then sets `reviews_watch_from_ms`; subsequent incremental and weekly rescan passes use that cutoff, so historical reviews before it are never backfilled. `reviews.max_pages_per_run` pauses a run with a resumable cursor, and `reviews.request_interval_seconds` spaces page requests.
 

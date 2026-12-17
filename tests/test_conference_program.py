@@ -197,6 +197,137 @@ def test_conflicting_duplicate_topics_resolve_to_the_oral_event_row():
     assert paper["field"] == "Deep Learning->Theory"
 
 
+def test_virtual_event_alias_forum_id_merges_with_real_forum_and_keeps_real_url():
+    alias_url = "https://openreview.net/forum?id=2026-Oral--11330-7ac2ef22"
+    real_url = "https://openreview.net/forum?id=hXNApWLBZG"
+    for results in (
+        [
+            _record(
+                "2026-Oral--11330-7ac2ef22",
+                title="Same Paper",
+                topic=None,
+                decision="Accept (Oral)",
+                eventtype="Oral",
+                paper_url=alias_url,
+                uid="shared-paper-uid",
+            ),
+            _record(
+                "hXNApWLBZG",
+                title="Same Paper",
+                topic="Deep Learning->Large Language Models",
+                decision="Accept (Oral)",
+                eventtype="Poster",
+                paper_url=real_url,
+                uid="shared-paper-uid",
+            ),
+        ],
+        [
+            _record(
+                "hXNApWLBZG",
+                title="Same Paper",
+                topic="Deep Learning->Large Language Models",
+                decision="Accept (Oral)",
+                eventtype="Poster",
+                paper_url=real_url,
+                uid="shared-paper-uid",
+            ),
+            _record(
+                "2026-Oral--11330-7ac2ef22",
+                title="Same Paper",
+                topic=None,
+                decision="Accept (Oral)",
+                eventtype="Oral",
+                paper_url=alias_url,
+                uid="shared-paper-uid",
+            ),
+        ],
+    ):
+        result = normalize_program({"results": results}, _stats())
+
+        assert result["record_count"] == 2
+        assert result["duplicate_records"] == 1
+        assert result["denominator_papers"] == 1
+        paper = result["papers"][0]
+        assert paper["paper_id"] == "hXNApWLBZG"
+        assert paper["source_url"] == real_url
+        assert paper["presentation"] == "oral"
+        assert paper["title"] == "Same Paper"
+        assert paper["field"] == "Deep Learning->Large Language Models"
+
+
+def test_duplicate_event_rows_take_title_and_authors_from_winning_presentation():
+    for results in (
+        [
+            _record(
+                "same-paper",
+                title="Final title",
+                topic=None,
+                decision="Accept (spotlight)",
+                eventtype="Oral",
+                authors=[_author(name="Alice", institution="Tsinghua University")],
+            ),
+            _record(
+                "same-paper",
+                title="Earlier title",
+                topic="Applications->Robotics",
+                decision="Accept (spotlight)",
+                eventtype="Poster",
+                authors=[_author(name="Bob", institution="Google")],
+            ),
+        ],
+        [
+            _record(
+                "same-paper",
+                title="Earlier title",
+                topic="Applications->Robotics",
+                decision="Accept (spotlight)",
+                eventtype="Poster",
+                authors=[_author(name="Bob", institution="Google")],
+            ),
+            _record(
+                "same-paper",
+                title="Final title",
+                topic=None,
+                decision="Accept (spotlight)",
+                eventtype="Oral",
+                authors=[_author(name="Alice", institution="Tsinghua University")],
+            ),
+        ],
+    ):
+        result = normalize_program({"results": results}, _stats())
+
+        assert result["denominator_papers"] == 1
+        paper = result["papers"][0]
+        assert paper["presentation"] == "oral"
+        assert paper["title"] == "Final title"
+        assert paper["author_affiliations"] == [["Tsinghua University"]]
+        assert paper["field"] == "Applications->Robotics"
+
+
+def test_conflicting_metadata_with_same_winning_presentation_still_fails():
+    feed = {
+        "results": [
+            _record(
+                "same-paper",
+                title="Title A",
+                decision="Accept (oral)",
+                eventtype="Oral",
+                authors=[_author(name="Alice", institution="Tsinghua University")],
+            ),
+            _record(
+                "same-paper",
+                title="Title B",
+                decision="Accept (oral)",
+                eventtype="Oral",
+                authors=[_author(name="Bob", institution="Google")],
+            ),
+        ]
+    }
+
+    with pytest.raises(ProgramFeedError, match="inconsistent"):
+        normalize_program(feed, _stats())
+
+
 def test_uid_only_accepted_record_uses_the_uid_as_its_identifier():
     feed = {
         "results": [

@@ -397,7 +397,9 @@ def _conference_sources() -> list[dict]:
     return [
         source
         for source in config.get("sources", [])
-        if source.get("category") == "conference" and source.get("enabled", True)
+        if source.get("category") == "conference"
+        and source.get("enabled", True)
+        and not source.get("stats_only")
     ]
 
 

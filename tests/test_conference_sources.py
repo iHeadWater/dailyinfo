@@ -17,7 +17,15 @@ def _conference_sources():
     return [
         source
         for source in _config()["sources"]
-        if source.get("category") == "conference"
+        if source.get("category") == "conference" and not source.get("stats_only")
+    ]
+
+
+def _stats_only_sources():
+    return [
+        source
+        for source in _config()["sources"]
+        if source.get("category") == "conference" and source.get("stats_only")
     ]
 
 
@@ -37,6 +45,42 @@ def test_only_the_three_openreview_venues_are_configured():
     assert all(source["type"] == "api" for source in sources)
     assert all(source["provider"] == "openreview" for source in sources)
     assert all(source.get("enabled", True) for source in sources)
+
+
+def test_iclr_and_icml_2026_are_stats_only_virtual_program_sources():
+    sources = {source["name"]: source for source in _stats_only_sources()}
+
+    assert set(sources) == {"iclr_2026_stats", "icml_2026_stats"}
+    expected_program_urls = {
+        "iclr_2026_stats": (
+            "https://iclr.cc/static/virtual/data/iclr-2026-orals-posters.json"
+        ),
+        "icml_2026_stats": (
+            "https://icml.cc/static/virtual/data/icml-2026-orals-posters.json"
+        ),
+    }
+    expected_tracks = {
+        "iclr_2026_stats": ["https://openreview.net/group?id=ICLR.cc/2026/Conference"],
+        "icml_2026_stats": ["https://openreview.net/group?id=ICML.cc/2026/Conference"],
+    }
+    for name, source in sources.items():
+        assert source["category"] == "conference"
+        assert source["type"] == "api"
+        assert source["enabled"] is True
+        assert "reviews" not in source
+        stats = source["stats"]
+        assert stats["enabled"] is True
+        assert stats["provider"] == "virtual_program_json"
+        assert stats["program_url"] == expected_program_urls[name]
+        assert stats["main_tracks"] == expected_tracks[name]
+        assert stats["accepted_prefix"] == "Accept"
+        assert stats["field_source"] == "topic"
+
+    assert sources["iclr_2026_stats"]["display_name"] == "ICLR 2026"
+    assert sources["icml_2026_stats"]["display_name"] == "ICML 2026"
+    assert sources["icml_2026_stats"]["stats"]["presentation"] == {
+        "decisions": {"accept (regular)": "poster"}
+    }
 
 
 def test_conference_config_does_not_carry_the_deferred_features():
