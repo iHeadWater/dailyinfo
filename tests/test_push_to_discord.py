@@ -1162,6 +1162,35 @@ def _conference_block(forum_id="abc123", title="Test Paper"):
 """
 
 
+def test_conference_push_sources_exclude_stats_only_sources(monkeypatch):
+    import push_to_discord as pd
+
+    monkeypatch.setattr(
+        pd,
+        "load_config",
+        lambda _path: {
+            "defaults": {},
+            "sources": [
+                {
+                    "name": "openreview_iclr_2027",
+                    "category": "conference",
+                    "enabled": True,
+                },
+                {
+                    "name": "iclr_2026_stats",
+                    "category": "conference",
+                    "enabled": True,
+                    "stats_only": True,
+                },
+            ],
+        },
+    )
+
+    assert [
+        source["name"] for source in pd._load_sources_by_category("conference")
+    ] == ["openreview_iclr_2027"]
+
+
 def _seed_conference(
     tmp_path, monkeypatch, *, one_line="做了测试工作；评审：肯定，方法清晰。"
 ):

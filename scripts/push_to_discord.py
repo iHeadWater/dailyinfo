@@ -674,7 +674,9 @@ def _load_category_config(category):
         sources = [
             source
             for source in cfg.get("sources", [])
-            if source.get("category") == category and source.get("enabled", True)
+            if source.get("category") == category
+            and source.get("enabled", True)
+            and not source.get("stats_only")
         ]
         defaults = cfg.get("defaults", {})
         if not isinstance(defaults, dict):

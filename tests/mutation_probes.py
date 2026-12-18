@@ -2478,6 +2478,116 @@ PROBES: tuple[Probe, ...] = (
             "::test_conference_field_query_is_unicode_case_insensitive"
         ),
     ),
+    Probe(
+        label="virtual event alias ids are not treated as paper identities",
+        path="scripts/conference_program.py",
+        old="            if _EVENT_ALIAS_FORUM_RE.fullmatch(forum_id):",
+        new="            if False:",
+        test=(
+            "tests/test_conference_program.py"
+            "::test_virtual_event_alias_forum_id_merges_with_real_forum_and_keeps_real_url"
+        ),
+    ),
+    Probe(
+        label="duplicate metadata comes from the winning presentation row",
+        path="scripts/conference_program.py",
+        old="            if presentation == chosen_presentation",
+        new="            if True",
+        test=(
+            "tests/test_conference_program.py"
+            "::test_duplicate_event_rows_take_title_and_authors_from_winning_presentation"
+        ),
+    ),
+    Probe(
+        label="stats-only sources are excluded from review sync",
+        path="scripts/run_pipelines.py",
+        old='        if not source.get("stats_only")',
+        new="        if True",
+        test=(
+            "tests/test_run_pipelines.py"
+            "::test_conference_stats_sources_include_stats_only_and_respect_filter"
+        ),
+    ),
+    Probe(
+        label="stats-only sources still run when no review source is selected",
+        path="scripts/run_pipelines.py",
+        old="    if not sources and not stats_sources:",
+        new="    if not sources:",
+        test=(
+            "tests/test_run_pipelines.py"
+            "::test_run_pipeline_conference_runs_stats_only_sources_without_review_sync"
+        ),
+    ),
+    Probe(
+        label="legacy conference digest ignores stats-only sources",
+        path="scripts/conference_digest.py",
+        old='        and not source.get("stats_only")',
+        new="        and True",
+        test=(
+            "tests/test_conference_digest.py"
+            "::test_conference_digest_sources_exclude_stats_only_sources"
+        ),
+    ),
+    Probe(
+        label="conference paper search stays scoped to one snapshot",
+        path="scripts/mcp_queries.py",
+        old='                clauses = ["p.snapshot_id = ?"]',
+        new="                clauses = []",
+        test=(
+            "tests/test_mcp_readonly.py"
+            "::test_conference_queries_new_stats_sources_are_isolated_and_keep_defaults"
+        ),
+    ),
+    Probe(
+        label="an ambiguous uid collision with an alias row fails closed",
+        path="scripts/conference_program.py",
+        old='            if any(not accepted_rows[index]["forum_id"] for index in indices):',
+        new="            if False:",
+        test=(
+            "tests/test_conference_program.py"
+            "::test_alias_row_with_a_duplicate_uid_fails_instead_of_becoming_a_phantom_paper"
+        ),
+    ),
+    Probe(
+        label="successful stats-only sources count toward the pipeline result",
+        path="scripts/run_pipelines.py",
+        old='            if source.get("stats_only")',
+        new="            if False",
+        test=(
+            "tests/test_run_pipelines.py"
+            "::test_main_exits_zero_for_a_successful_stats_only_conference_run"
+        ),
+    ),
+    Probe(
+        label="push source loading excludes stats-only sources",
+        path="scripts/push_to_discord.py",
+        old='            and not source.get("stats_only")',
+        new="            and True",
+        test=(
+            "tests/test_push_to_discord.py"
+            "::test_conference_push_sources_exclude_stats_only_sources"
+        ),
+    ),
+    Probe(
+        label="build_digests defensively ignores explicitly passed stats-only sources",
+        path="scripts/conference_digest.py",
+        old='    source_list = [source for source in source_list if not source.get("stats_only")]',
+        new="    source_list = list(source_list)",
+        test=(
+            "tests/test_conference_digest.py"
+            "::test_build_digests_excludes_stats_only_sources_even_when_passed_explicitly"
+        ),
+    ),
+    Probe(
+        label="alias-only records fail instead of becoming uid papers",
+        path="scripts/conference_program.py",
+        old='        if not forum_ids and any(entry.get("alias_forum") for entry in entries):',
+        new="        if False:",
+        test=(
+            "tests/test_conference_program.py"
+            "::test_alias_only_record_without_a_real_forum_fails"
+        ),
+    ),
 )
 
 

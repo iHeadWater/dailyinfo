@@ -2453,7 +2453,18 @@ def _conference_sources(cfg: dict) -> list[dict]:
     return [
         source
         for source in _filter_sources(cfg, "conference", "api")
-        if not SOURCE_FILTER or source.get("name") in SOURCE_FILTER
+        if not source.get("stats_only")
+        and (not SOURCE_FILTER or source.get("name") in SOURCE_FILTER)
+    ]
+
+
+def _conference_stats_sources(cfg: dict) -> list[dict]:
+    return [
+        source
+        for source in _filter_sources(cfg, "conference", "api")
+        if isinstance(source.get("stats"), dict)
+        and source["stats"].get("enabled")
+        and (not SOURCE_FILTER or source.get("name") in SOURCE_FILTER)
     ]
 
 
@@ -2482,7 +2493,8 @@ def run_pipeline_conference() -> int:
     cfg, defaults, _templates = _load_sources()
     sources = _conference_sources(cfg)
     all_conference_sources = _filter_sources(cfg, "conference", "api")
-    if not sources:
+    stats_sources = _conference_stats_sources(cfg)
+    if not sources and not stats_sources:
         log("=== Pipeline 6: Conference Papers ===")
         log("  no enabled conference sources")
         return 0
@@ -2495,11 +2507,12 @@ def run_pipeline_conference() -> int:
         # failure: failing the whole daily run because an optional data source
         # was never configured would take pipelines 1-5 down with it.  Once
         # the credentials exist, a rejected login is still fatal.
-        log(
-            "  [SKIP] OPENREVIEW_EMAIL/OPENREVIEW_PASSWORD not set; "
-            "conference sources are disabled"
-        )
-    else:
+        if sources:
+            log(
+                "  [SKIP] OPENREVIEW_EMAIL/OPENREVIEW_PASSWORD not set; "
+                "conference sources are disabled"
+            )
+    elif sources:
         store = ConferenceStore(CONFERENCE_DIR / "conference.sqlite3")
         runtime: OpenReviewRuntime | None = None
         try:
@@ -2543,14 +2556,14 @@ def run_pipeline_conference() -> int:
             if runtime is not None:
                 runtime.close()
 
-    stats_sources = [
-        source
-        for source in sources
-        if isinstance(source.get("stats"), dict) and source["stats"].get("enabled")
-    ]
     if stats_sources:
         from conference_stats import run_conference_stats
 
+        stats_only_names = {
+            str(source.get("name") or "")
+            for source in stats_sources
+            if source.get("stats_only")
+        }
         try:
             results = run_conference_stats(
                 source_cfgs=stats_sources,
@@ -2562,6 +2575,12 @@ def run_pipeline_conference() -> int:
                     f"  stats {result.get('source', '?')}: "
                     f"{result.get('status', '?')} {detail}".rstrip()
                 )
+            completed += sum(
+                1
+                for result in results
+                if result.get("source") in stats_only_names
+                and result.get("status") in {"updated", "skipped"}
+            )
         except Exception as exc:
             failures.append(f"stats: {one_line(str(exc), '')}")
 

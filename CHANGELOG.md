@@ -11,6 +11,23 @@ tag without a filled section here is rejected instead of shipping empty notes.
 
 ## [Unreleased]
 
+### Added
+
+- ICLR 2026 and ICML 2026 conference statistics snapshots via the official
+  virtual-site program feeds (`iclr_2026_stats`, `icml_2026_stats`). These are
+  stats-only sources and do not enable 2026 OpenReview review monitoring.
+
+### Fixed
+
+- Conference statistics dedupe treats ICLR virtual event alias forum ids as
+  event aliases (merging with the real poster row via `uid`) and takes title and
+  author/affiliation metadata from the winning-presentation row for conflicting
+  ICML Oral/Poster rows; conflicts between rows sharing the same winning
+  presentation still fail the snapshot. Ambiguous uid/forum-id collisions with
+  alias or missing-forum rows fail closed instead of emitting phantom papers,
+  alias-only rows without a real forum partner also fail closed, and legacy
+  Discord conference push paths ignore stats-only sources.
+
 ## [0.3.3] - 2026-12-17
 
 ### Added

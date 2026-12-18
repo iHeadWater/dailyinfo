@@ -24,6 +24,7 @@ MAX_FEED_BYTES = 64 * 1024 * 1024
 PROVIDER_VIRTUAL_PROGRAM_JSON = "virtual_program_json"
 SUPPORTED_PROVIDERS = (PROVIDER_VIRTUAL_PROGRAM_JSON,)
 _DECISION_TOKEN_RE = re.compile(r"\(([^()]*)\)\s*$")
+_EVENT_ALIAS_FORUM_RE = re.compile(r"^\d{4}-[A-Za-z]+--\d+-[0-9a-fA-F]+$")
 _DEFAULT_DECISIONS = {
     "accept (oral)": "oral",
     "accept (spotlight)": "spotlight",
@@ -294,7 +295,9 @@ def normalize_program(data: dict, stats_cfg: dict) -> dict:
             raise ProgramFeedError("accepted record has an overlong decision")
         accepted_records += 1
         paper_url = item.get("paper_url")
+        stripped_url = ""
         forum_id = ""
+        alias_forum = False
         if isinstance(paper_url, str) and paper_url.strip():
             stripped_url = paper_url.strip()
             if len(stripped_url) > MAX_PAPER_URL_CHARS:
@@ -315,6 +318,13 @@ def normalize_program(data: dict, stats_cfg: dict) -> dict:
                 )
             if _has_control_chars(forum_id):
                 raise ProgramFeedError("accepted record has an invalid forum id")
+            if _EVENT_ALIAS_FORUM_RE.fullmatch(forum_id):
+                # Virtual sites expose an extra Oral event row whose paper_url
+                # uses a synthetic event id (e.g. 2026-Oral--11330-7ac2ef22)
+                # and the same uid as the real poster row.  It is an event
+                # alias, not a second paper.
+                alias_forum = True
+                forum_id = ""
         uid_raw = item.get("uid")
         uid = uid_raw.strip() if isinstance(uid_raw, str) else ""
         if len(uid) > MAX_UID_CHARS:
@@ -323,7 +333,16 @@ def normalize_program(data: dict, stats_cfg: dict) -> dict:
             raise ProgramFeedError("accepted record has an invalid uid")
         if not forum_id and not uid:
             raise ProgramFeedError("accepted record is missing forum id")
-        accepted_rows.append({"item": item, "forum_id": forum_id, "uid": uid})
+        accepted_rows.append(
+            {
+                "item": item,
+                "forum_id": forum_id,
+                "uid": uid,
+                "source_url": stripped_url,
+                "real_forum": bool(forum_id),
+                "alias_forum": alias_forum,
+            }
+        )
 
     if not accepted_rows:
         raise ProgramFeedError("program feed has no accepted main-track records")
@@ -363,12 +382,13 @@ def normalize_program(data: dict, stats_cfg: dict) -> dict:
         }
         if len(distinct_forums) > 1:
             # A uid collision across different forum papers: keep those papers
-            # separate; only rows without any forum id may group by uid.
-            missing = [
-                index for index in indices if not accepted_rows[index]["forum_id"]
-            ]
-            for other in missing[1:]:
-                union(missing[0], other)
+            # separate.  A row without a real forum id (missing paper_url or a
+            # virtual event alias) cannot be attached to one of them, and must
+            # not become a uid-only phantom paper.
+            if any(not accepted_rows[index]["forum_id"] for index in indices):
+                raise ProgramFeedError(
+                    "accepted record uid matches multiple forum papers"
+                )
             continue
         for other in indices[1:]:
             union(indices[0], other)
@@ -378,7 +398,6 @@ def normalize_program(data: dict, stats_cfg: dict) -> dict:
 
     papers: list[dict] = []
     for entries in grouped.values():
-        rows = [entry["item"] for entry in entries]
         forum_ids = sorted(
             {entry["forum_id"] for entry in entries if entry["forum_id"]}
         )
@@ -393,21 +412,23 @@ def normalize_program(data: dict, stats_cfg: dict) -> dict:
             if len(uids) != 1:
                 raise ProgramFeedError("accepted record is missing forum id")
             paper_id = uids[0]
+        if not forum_ids and any(entry.get("alias_forum") for entry in entries):
+            raise ProgramFeedError(
+                "accepted record uses a virtual event alias without a real forum id"
+            )
         titles: list[str] = []
+        signatures: list[list[tuple[str, str]]] = []
+        affiliations_by_row: list[list[list[str]]] = []
         field_candidates: list[tuple[str, str, int]] = []
-        source_urls: list[str] = []
-        chosen_affiliations: list[list[str]] = []
-        empty_affiliations: list[list[str]] = []
-        author_signature: list[tuple[str, str]] | None = None
         presentations: list[str] = []
-        for row_index, row in enumerate(rows):
+        for row_index, entry in enumerate(entries):
+            row = entry["item"]
             title = _clean_text(row.get("name"))
             if not title:
                 title = _clean_text(row.get("title"))
             if len(title) > MAX_TITLE_CHARS:
                 raise ProgramFeedError(f"paper {paper_id} title is too long")
-            if title:
-                titles.append(title)
+            titles.append(title)
             raw_topic = row.get("topic")
             topic = raw_topic.strip() if isinstance(raw_topic, str) else ""
             if len(topic) > MAX_FIELD_CHARS:
@@ -441,31 +462,59 @@ def normalize_program(data: dict, stats_cfg: dict) -> dict:
                     raise ProgramFeedError(f"paper {paper_id} affiliation is too long")
                 affiliations.append([institution] if institution else [])
                 signature.append((name, institution))
-            if signature:
-                if author_signature is None:
-                    author_signature = signature
-                    chosen_affiliations = affiliations
-                elif signature != author_signature:
-                    raise ProgramFeedError(
-                        f"inconsistent duplicate records for paper {paper_id}: authors"
-                    )
-            else:
-                empty_affiliations = affiliations
+            signatures.append(signature)
+            affiliations_by_row.append(affiliations)
             presentations.append(
                 _paper_presentation(row, decisions, eventtypes, priority)
             )
-            paper_url = row.get("paper_url")
-            if isinstance(paper_url, str) and paper_url.strip():
-                source_urls.append(paper_url.strip())
-        if not titles:
+        if not any(titles):
             raise ProgramFeedError(f"paper {paper_id} has no title")
-        if len(set(titles)) > 1:
-            raise ProgramFeedError(
-                f"inconsistent duplicate records for paper {paper_id}: title"
-            )
         chosen_presentation = min(
             presentations, key=lambda label: priority.index(label)
         )
+        winning_rows = [
+            index
+            for index, presentation in enumerate(presentations)
+            if presentation == chosen_presentation
+        ]
+        winning_titles = {titles[index] for index in winning_rows if titles[index]}
+        if len(winning_titles) > 1:
+            raise ProgramFeedError(
+                f"inconsistent duplicate records for paper {paper_id}: title"
+            )
+        if winning_titles:
+            title = next(titles[index] for index in winning_rows if titles[index])
+        else:
+            fallback_titles = {title for title in titles if title}
+            if len(fallback_titles) > 1:
+                raise ProgramFeedError(
+                    f"inconsistent duplicate records for paper {paper_id}: title"
+                )
+            title = next(title for title in titles if title)
+        winning_signatures = [
+            (index, signatures[index]) for index in winning_rows if signatures[index]
+        ]
+        if len({tuple(signature) for _, signature in winning_signatures}) > 1:
+            raise ProgramFeedError(
+                f"inconsistent duplicate records for paper {paper_id}: authors"
+            )
+        if winning_signatures:
+            author_index = winning_signatures[0][0]
+        else:
+            all_signatures = [
+                (index, signatures[index])
+                for index in range(len(entries))
+                if signatures[index]
+            ]
+            if len({tuple(signature) for _, signature in all_signatures}) > 1:
+                raise ProgramFeedError(
+                    f"inconsistent duplicate records for paper {paper_id}: authors"
+                )
+            author_index = all_signatures[0][0] if all_signatures else None
+        if author_index is None:
+            chosen_affiliations = affiliations_by_row[-1] if affiliations_by_row else []
+        else:
+            chosen_affiliations = affiliations_by_row[author_index]
         # Duplicate event rows occasionally disagree on topic (observed on the
         # live NeurIPS feed).  Prefer the row whose eventtype itself matches
         # the winning presentation; otherwise keep feed order.  This is
@@ -482,16 +531,25 @@ def normalize_program(data: dict, stats_cfg: dict) -> dict:
         else:
             group = field.split("->", 1)[0].strip()
             field_group = group or "未分类"
-        if author_signature is None:
-            chosen_affiliations = empty_affiliations
+        source_urls = [
+            entry["source_url"] for entry in entries if entry.get("source_url")
+        ]
+        real_sources = [
+            entry["source_url"]
+            for entry in entries
+            if entry.get("real_forum") and entry.get("source_url")
+        ]
+        source_url = (
+            real_sources[0] if real_sources else (source_urls[0] if source_urls else "")
+        )
         papers.append(
             {
                 "paper_id": paper_id,
-                "title": titles[0],
+                "title": title,
                 "presentation": chosen_presentation,
                 "field": field,
                 "field_group": field_group,
-                "source_url": source_urls[0] if source_urls else "",
+                "source_url": source_url,
                 # Each author contributes one affiliation list.  Authors with
                 # no recorded institution keep an empty list so the share
                 # denominator can account for them as unknown.

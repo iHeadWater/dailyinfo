@@ -66,6 +66,8 @@ This page is generated from [`config/sources.json`](https://github.com/iHeadWate
 | openreview_iclr_2027 | ICLR 2027 | conference | api | True | 24 | https://openreview.net/group?id=ICLR.cc%2F2027%2FConference |
 | openreview_icml_2027 | ICML 2027 | conference | api | True | 24 | https://openreview.net/group?id=ICML.cc%2F2027%2FConference |
 | openreview_neurips_2026 | NeurIPS 2026 | conference | api | True | 24 | https://openreview.net/group?id=NeurIPS.cc%2F2026%2FConference |
+| iclr_2026_stats | ICLR 2026 | conference | api | True | 24 | https://openreview.net/group?id=ICLR.cc%2F2026%2FConference |
+| icml_2026_stats | ICML 2026 | conference | api | True | 24 | https://openreview.net/group?id=ICML.cc%2F2026%2FConference |
 | most_tztg | 科技部 - 通知公告 | funding | rss | True | 720 | http://rsshub:1200/dailyinfo/most/tztg |
 | nsfc_tzsm | 国家自然科学基金委 - 通知声明 | funding | rss | True | 720 | http://rsshub:1200/gov/nsfc/p1/3381/2822/tzsm1.html |
 | nsfc_zntg | 国家自然科学基金委 - 指南通告 | funding | rss | True | 720 | http://rsshub:1200/gov/nsfc/p1/3381/2824/zntg.html |

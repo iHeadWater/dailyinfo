@@ -118,7 +118,9 @@ dailyinfo conference-stats --force                      # rebuild and re-render 
 This command reads the configured `virtual_program_json` program feed directly
 (one provider per venue family; it does not go through FreshRSS/RSSHub), filters
 the configured main tracks and accepted decisions, dedupes by OpenReview forum
-id (and by the feed uid when an event row omits paper_url), resolves institutions against `config/institution_aliases.json`, and stores
+id (and by the feed uid when an event row omits `paper_url` or carries a virtual
+event alias id such as `2026-Oral--...`), resolves institutions against
+`config/institution_aliases.json`, and stores
 one complete snapshot per source/snapshot date in the `archive_*` tables of
 `$DAILYINFO_DATA_ROOT/conference/conference.sqlite3` (schema v4). The denominator is
 unique papers, not feed event rows. It writes CSV/JSON/manifest/summary exports
@@ -129,10 +131,16 @@ message is produced.
 
 A run that sees the same feed hash, alias-table hash, provider and field source
 skips the source (use `--force` to rebuild, including after report/watchlist
-configuration changes). Duplicate event rows for one paper are merged by forum id and
-feed uid; when a duplicate row omits `topic`, or event rows disagree on topic,
-the row whose `eventtype` matches the winning presentation supplies the field
-(titles and non-empty author lists that conflict fail the run). Alias mappings
+configuration changes). Duplicate event rows for one paper are merged by real
+forum id and feed uid; virtual event alias ids are not paper identities, so
+they merge with the real forum row through uid and the real forum id/URL win.
+If a uid belongs to multiple real forum papers, an alias or missing-forum row
+is ambiguous and fails the run instead of becoming a phantom paper. An alias
+row with no real forum partner also fails and never supplies `source_url`.
+When event rows disagree on topic, the row whose `eventtype` matches the
+winning presentation supplies the field. Title and author/affiliation metadata
+also come from the winning-presentation row; conflicts between rows that share
+the winning presentation still fail the run. Alias mappings
 derived by the documented subunit/composite rules are marked `curated=0` in the
 alias audit table; only direct curated-table hits are `curated=1`. Institution
 normalization first tries an exact match against `canonical`/`aliases`, then a

@@ -397,7 +397,9 @@ def _conference_sources() -> list[dict]:
     return [
         source
         for source in config.get("sources", [])
-        if source.get("category") == "conference" and source.get("enabled", True)
+        if source.get("category") == "conference"
+        and source.get("enabled", True)
+        and not source.get("stats_only")
     ]
 
 
@@ -454,6 +456,7 @@ def build_digests(
     """Build one compact digest per configured conference source."""
 
     source_list = list(sources) if sources is not None else _conference_sources()
+    source_list = [source for source in source_list if not source.get("stats_only")]
     directory = Path(briefings_dir) if briefings_dir else BRIEFINGS_DIR / "conference"
     lookup = summary_lookup or _default_summary_lookup
     ai_call = call_ai or _default_call_ai

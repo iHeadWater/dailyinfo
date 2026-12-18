@@ -531,6 +531,94 @@ def _conference_queries(tmp_path):
     )
 
 
+def _conference_queries_with_new_stats_sources(tmp_path):
+    from conference_institutions import load_alias_table
+    from conference_program import normalize_program
+    from conference_stats import build_snapshot, export_readonly_mirror
+    from conference_store import ConferenceStore
+
+    _conference_queries(tmp_path)
+    table = load_alias_table(tmp_path / "aliases.json")
+    store = ConferenceStore(tmp_path / "conference-source.sqlite3")
+    specs = [
+        (
+            "iclr_2026_stats",
+            "ICLR 2026",
+            "2026-12-15",
+            30_000,
+            [
+                _conf_record(
+                    "ip1",
+                    "ICLR Paper One",
+                    topic="Vision->Generative",
+                    authors=[_conf_author("Tsinghua University")],
+                ),
+                _conf_record(
+                    "ip2",
+                    "ICLR Paper Two",
+                    topic="Vision->Image Generation",
+                    authors=[_conf_author("THU"), _conf_author()],
+                ),
+            ],
+        ),
+        (
+            "icml_2026_stats",
+            "ICML 2026",
+            "2026-12-14",
+            40_000,
+            [
+                _conf_record(
+                    "mp1",
+                    "ICML Paper",
+                    topic="Language->LLM",
+                    authors=[_conf_author("Google Research")],
+                )
+            ],
+        ),
+    ]
+    for source, display_name, date_value, created_ms, records in specs:
+        stats_cfg = {
+            "enabled": True,
+            "provider": "virtual_program_json",
+            "program_url": "https://example.org/conference-feed.json",
+            "main_tracks": [_CONF_MAIN],
+            "accepted_prefix": "Accept",
+            "field_source": "topic",
+        }
+        program = normalize_program({"results": records}, stats_cfg)
+        program["feed_sha256"] = source.encode().hex()[:64].ljust(64, "0")
+        source_cfg = {
+            "name": source,
+            "display_name": display_name,
+            "stats": stats_cfg,
+        }
+        built = build_snapshot(
+            program,
+            source_cfg,
+            table,
+            snapshot_date=date_value,
+            now_ms=created_ms,
+        )
+        store.save_archive_snapshot(
+            built["snapshot"],
+            papers=built["papers"],
+            paper_institutions=built["paper_institutions"],
+            institutions=built["institutions"],
+            institution_fields=built["institution_fields"],
+            fields=built["fields"],
+            aliases=built["aliases"],
+        )
+    store.close()
+    stats_dir = tmp_path / "root" / "conference" / "stats"
+    export_readonly_mirror(
+        tmp_path / "conference-source.sqlite3",
+        stats_dir / "conference_stats.sqlite3",
+    )
+    return ReadOnlyQueries(
+        tmp_path / "root", visibility="generated", conference_stats_dir=stats_dir
+    )
+
+
 def _assert_no_author_or_local_path(value, tmp_path):
     raw = json.dumps(value, ensure_ascii=False)
     assert "Some Author" not in raw
@@ -560,6 +648,85 @@ def test_conference_queries_default_to_the_latest_single_snapshot(tmp_path):
         queries.conference_overview(source="missing")
     with pytest.raises(QueryError, match="INVALID_ARGUMENT"):
         queries.conference_overview(snapshot_date="not-a-date")
+
+
+def test_conference_queries_new_stats_sources_are_isolated_and_keep_defaults(tmp_path):
+    queries = _conference_queries_with_new_stats_sources(tmp_path)
+
+    default = queries.conference_overview()
+    assert default["source"] == "iclr_2026_stats"
+    assert default["snapshot_date"] == "2026-12-15"
+    assert default["denominator_papers"] == 2
+
+    neurips = queries.conference_overview(source="openreview_neurips_2026")
+    assert neurips["source"] == "openreview_neurips_2026"
+    assert neurips["denominator_papers"] == 3
+    icml = queries.conference_overview(source="icml_2026_stats")
+    assert icml["source"] == "icml_2026_stats"
+    assert icml["snapshot_date"] == "2026-12-14"
+    assert icml["denominator_papers"] == 1
+
+    iclr_institutions = queries.list_conference_institutions(source="iclr_2026_stats")
+    assert {row["institution"] for row in iclr_institutions["institutions"]} == {
+        "Tsinghua University"
+    }
+    icml_institutions = queries.list_conference_institutions(source="icml_2026_stats")
+    assert [row["institution"] for row in icml_institutions["institutions"]] == [
+        "Google"
+    ]
+    iclr_fields = queries.list_conference_fields(source="iclr_2026_stats")
+    assert {row["field"] for row in iclr_fields["fields"]} == {
+        "Vision->Generative",
+        "Vision->Image Generation",
+    }
+    icml_fields = queries.list_conference_fields(source="icml_2026_stats")
+    assert [row["field"] for row in icml_fields["fields"]] == ["Language->LLM"]
+
+    iclr_papers = queries.search_conference_papers(source="iclr_2026_stats")
+    assert iclr_papers["total"] == 2
+    assert {paper["paper_id"] for paper in iclr_papers["papers"]} == {"ip1", "ip2"}
+    assert (
+        queries.search_conference_papers(source="iclr_2026_stats", query="ICML Paper")[
+            "total"
+        ]
+        == 0
+    )
+    assert (
+        queries.search_conference_papers(source="icml_2026_stats", query="ICLR Paper")[
+            "total"
+        ]
+        == 0
+    )
+    icml_papers = queries.search_conference_papers(source="icml_2026_stats")
+    assert [paper["paper_id"] for paper in icml_papers["papers"]] == ["mp1"]
+
+    first = queries.search_conference_papers(source="iclr_2026_stats", limit=1)
+    assert first["next_cursor"]
+    second = queries.search_conference_papers(
+        source="iclr_2026_stats", limit=1, cursor=first["next_cursor"]
+    )
+    assert len(second["papers"]) == 1
+    assert second["papers"][0]["paper_id"] != first["papers"][0]["paper_id"]
+    with pytest.raises(QueryError, match="INVALID_CURSOR"):
+        queries.search_conference_papers(
+            source="icml_2026_stats", limit=1, cursor=first["next_cursor"]
+        )
+
+    _assert_no_author_or_local_path(
+        [
+            default,
+            neurips,
+            icml,
+            iclr_institutions,
+            icml_institutions,
+            iclr_fields,
+            icml_fields,
+            iclr_papers,
+            icml_papers,
+            second,
+        ],
+        tmp_path,
+    )
 
 
 def test_conference_queries_institutions_fields_and_paper_search(tmp_path):

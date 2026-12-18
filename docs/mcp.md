@@ -102,6 +102,8 @@ bearer_token_env_var = "DAILYINFO_BEARER_KEY"
 
 分类为 `papers`、`ai_news`、`arxiv`、`code`、`resource`、`funding`、`conference`，日期格式 `YYYY-MM-DD`。`conference` 的 canonical 简报是快照日产物；会议统计的 6 个专用工具在 `generated` 模式下读取只读镜像（`DAILYINFO_MCP_CONFERENCE_STATS_DIR`，compose 默认只读挂载 `/data/conference/stats`），镜像或目录缺失时工具不注册。镜像不含作者姓名、投稿/评审表或主库其他表。**81 的 `generated` 模式不要传 `sink` 参数**；传入渠道会被拒绝，避免把已生成内容误标为已推送。
 
+会议统计的 `source` 目前包括 `openreview_neurips_2026`、`iclr_2026_stats` 和 `icml_2026_stats`。省略 `source` 时仍只返回全体会议中最新的一份快照，不跨会议聚合；要查看某个会议请显式传 `source`（可同时传 `snapshot_date`）。
+
 资助通知（`funding`）刻意不进入 Discord 投递：它在 `generated` 模式下通过 canonical 简报和 `dailyinfo_list_funding_notices` 读取，因此**不受 `delivered` 可见性支持**。台账路径由 `DAILYINFO_MCP_FUNDING_DIR` 指向（compose 默认挂载 `/data/funding`）；文件缺失时工具返回 `CONTENT_UNAVAILABLE`，而不是空列表。
 
 软件仍保留 `delivered` 模式作为默认设置：该模式只接受已启用渠道的成功投递内容，默认渠道为 `discord`。可见性是管理员的部署策略，普通调用者不能通过工具参数切换。

@@ -91,6 +91,69 @@
       },
       "note": "NeurIPS 2026",
       "verified_at": "2026-11-29"
+    },
+    {
+      "name": "iclr_2026_stats",
+      "display_name": "ICLR 2026",
+      "category": "conference",
+      "type": "api",
+      "enabled": true,
+      "stats_only": true,
+      "url": "https://openreview.net/group?id=ICLR.cc%2F2026%2FConference",
+      "stats": {
+        "enabled": true,
+        "provider": "virtual_program_json",
+        "program_url": "https://iclr.cc/static/virtual/data/iclr-2026-orals-posters.json",
+        "main_tracks": [
+          "https://openreview.net/group?id=ICLR.cc/2026/Conference"
+        ],
+        "accepted_prefix": "Accept",
+        "field_source": "topic",
+        "report": {
+          "top_institutions": 15,
+          "top_fields": 15,
+          "top_field_leaders": 5,
+          "institutions": [],
+          "fields": [],
+          "include_delta": true
+        }
+      },
+      "note": "ICLR 2026 virtual program feed (stats-only)",
+      "verified_at": "2026-12-17"
+    },
+    {
+      "name": "icml_2026_stats",
+      "display_name": "ICML 2026",
+      "category": "conference",
+      "type": "api",
+      "enabled": true,
+      "stats_only": true,
+      "url": "https://openreview.net/group?id=ICML.cc%2F2026%2FConference",
+      "stats": {
+        "enabled": true,
+        "provider": "virtual_program_json",
+        "program_url": "https://icml.cc/static/virtual/data/icml-2026-orals-posters.json",
+        "main_tracks": [
+          "https://openreview.net/group?id=ICML.cc/2026/Conference"
+        ],
+        "accepted_prefix": "Accept",
+        "field_source": "topic",
+        "presentation": {
+          "decisions": {
+            "accept (regular)": "poster"
+          }
+        },
+        "report": {
+          "top_institutions": 15,
+          "top_fields": 15,
+          "top_field_leaders": 5,
+          "institutions": [],
+          "fields": [],
+          "include_delta": true
+        }
+      },
+      "note": "ICML 2026 virtual program feed (stats-only)",
+      "verified_at": "2026-12-17"
     }
   ]
 }

@@ -30,14 +30,13 @@ canonical `conference` 统计简报供 MCP / Web 读取。
 - 每日采集/生成/Discord 推送由 dailyinfo 自己的 `scheduler` 容器负责：
   supercronic 读 `deploy/crontab.*`，`scripts/scheduler.py` 记账、补跑、healthcheck。
 - 当前 `crontab.full`：03:00 arxiv、03:30 resource、03:45 code、04:00 papers、
-  04:30 ai_news、04:45 funding、05:30/06:00/07:00 三次 Discord push。
-  funding 只生成 canonical + 台账，不推 Discord。
+  04:30 ai_news、04:45 funding、05:00 conference、05:30/06:00/07:00 三次 Discord push。
+  funding 只生成 canonical + 台账，不推 Discord；pipeline 6 含已启用的统计阶段。
 - Web 发布不在容器里：宿主 launchd 任务每天 07:40 运行
   `dailyinfo publish --sink web`（macOS 用 `deploy/launchd/install-web-publish.sh`；
   Linux 用 systemd timer/cron）。它需要宿主上的 Node 22、npm 和 git push 凭据。
-- pipeline 6（会议）尚未加入 `deploy/crontab.*`；在 follow-up #101 完成前手动运行
-  `dailyinfo run -p 6`（同时运行已启用的会议统计阶段）/ `dailyinfo push -c conference`，
-  或用 `dailyinfo conference-stats` 显式补跑统计，或加到外部 cron。
+- pipeline 6 的采集/统计已排入 05:00；旧的会议评审速览 `dailyinfo push -c conference`
+  仍需手动运行或外部触发。统计也可用 `dailyinfo conference-stats` 显式补跑。
 - `dailyinfo install` 只校验 `.env`、建目录、装依赖，不写宿主 crontab。
 - 数据默认在 `~/.myagentdata/dailyinfo/`，可用 `DAILYINFO_DATA_ROOT` 覆盖。
   dailyinfo 本身不做备份；myopenclaw 等备份工具可直接覆盖该目录。
@@ -77,6 +76,8 @@ dailyinfo run -p 5   # resource
 dailyinfo run -p 6   # conference（含已启用的统计阶段）
 dailyinfo run -p 7   # funding (no Discord)
 dailyinfo conference-stats   # 会议机构/领域统计快照；支持 --source/--snapshot-date/--force
+dailyinfo conference-stats --source iclr_2026_stats --snapshot-date 2026-12-15
+dailyinfo conference-stats --source icml_2026_stats --snapshot-date 2026-12-15
 
 # Discord / Web
 dailyinfo push
@@ -105,6 +106,9 @@ uv run --group docs mkdocs build --strict
 `papers` / `ai_news` / `arxiv` / `code` / `resource` / `conference` / `funding`。
 会议统计数据配置在 `config/packs/conference.json`，机构别名表为
 `config/institution_aliases.json`。
+ICLR/ICML 2026 使用 `iclr_2026_stats`、`icml_2026_stats` 两个 stats-only 来源
+（virtual-site program feed），不会开启这两届的 OpenReview 投稿/评审同步；要把三大会放进
+同一份 canonical briefing，补跑时使用与现有 NeurIPS 快照相同的 `snapshot_date`。
 
 Compose 直接读取项目 `.env`，没有独立的 `producer.env` / `push.env`。关键变量：
 
