@@ -28,6 +28,14 @@ tag without a filled section here is rejected instead of shipping empty notes.
   alias-only rows without a real forum partner also fail closed, and legacy
   Discord conference push paths ignore stats-only sources.
 
+### Changed
+
+- Conference statistics briefings now feature only the latest conference on
+  the official event-date timeline (`event_start`/`event_end`), instead of
+  aggregating every source that has a snapshot on the same day. A content
+  fingerprint prevents unchanged conference data from being published again;
+  all per-source snapshots remain available through the statistics MCP tools.
+
 ## [0.3.3] - 2026-12-17
 
 ### Added

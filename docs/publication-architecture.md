@@ -29,7 +29,8 @@ papers, ai_news, code, resource, arxiv, funding, conference
 ```
 
 Unknown schema versions and categories fail closed. `conference` covers the
-snapshot-day statistics briefing produced by `dailyinfo conference-stats`; the
+statistics briefing produced by `dailyinfo conference-stats` when the featured
+(event-date-latest) conference changes; the
 legacy per-day conference review digest continues to use its own SQLite store
 and Discord path and does not enter this canonical contract.
 
@@ -352,7 +353,9 @@ Markdown lacks enough structured item metadata for safe reconstruction.
 `social` remains an existing legacy runtime category outside Publication
 Contract v1. The conference legacy review digest (one-line Discord listing)
 also bypasses this layer; the conference statistics snapshot uses the
-`conference` canonical category and a one-item-per-conference briefing body.
+`conference` canonical category and a single-item briefing body for the
+event-date-latest conference only. Other conferences stay in the statistics
+archive and MCP tools.
 
 ## Re-publication and the delivery tombstone
 

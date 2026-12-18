@@ -129,7 +129,7 @@ Publication 依据独立 delivery state 实现正常重跑 no-op；`pushed/` 仍
 ### Pipeline 6: Conference Submissions
 - **Input**: OpenReview API v2（ICLR 2027、ICML 2027、NeurIPS 2026），`details=replies` 批量取公开回复
 - **Store**: `conference/conference.sqlite3`（投稿、reviews、paper_review_summary、events、runs，以及 schema v4 的 `archive_*` 统计快照）
-- **Statistics input**: `virtual_program_json` provider 直连会议 program feed（不经 FreshRSS/RSSHub；与 OpenReview API 同属直连输入）；`conference_stats.py` 生成快照、总览/导出、只读镜像与 canonical `conference-{snapshot_date}` 简报
+- **Statistics input**: `virtual_program_json` provider 直连会议 program feed（不经 FreshRSS/RSSHub；与 OpenReview API 同属直连输入）；`conference_stats.py` 生成快照、总览/导出、只读镜像与 canonical `conference-{publication_date}` 简报（正常情况即选中快照的 `snapshot_date`；时间线回切到已发布会议时重发最新既有 briefing 日期）
 - **Output**:
   - `briefings/conference/{source}_{date}.md`：确定性清单
   - `briefings/conference/{source}_ai_{batch_hash}.md`：详细 AI 中文评审简报
@@ -189,7 +189,7 @@ Pipeline 6's **review monitoring** remains outside this canonical flow: it keeps
 submissions and reviews in `conference/conference.sqlite3`, renders its own
 listing and AI briefings, and pushes a compact digest. The separate
 **conference statistics** stage does create a canonical `conference`
-`PublicationBundle` (snapshot day only, no Discord), and its archive-only mirror
+`PublicationBundle` (single event-date-latest conference, no Discord), and its archive-only mirror
 is exposed through six generated-mode MCP tools; the legacy review listing is
 not part of that view.
 

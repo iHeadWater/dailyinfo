@@ -74,6 +74,8 @@
       "stats": {
         "enabled": true,
         "provider": "virtual_program_json",
+        "event_start": "2026-12-06",
+        "event_end": "2026-12-12",
         "program_url": "https://neurips.cc/static/virtual/data/neurips-2026-orals-posters.json",
         "main_tracks": [
           "https://openreview.net/group?id=NeurIPS.cc/2026/Conference"
@@ -103,6 +105,8 @@
       "stats": {
         "enabled": true,
         "provider": "virtual_program_json",
+        "event_start": "2026-04-23",
+        "event_end": "2026-04-27",
         "program_url": "https://iclr.cc/static/virtual/data/iclr-2026-orals-posters.json",
         "main_tracks": [
           "https://openreview.net/group?id=ICLR.cc/2026/Conference"
@@ -132,6 +136,8 @@
       "stats": {
         "enabled": true,
         "provider": "virtual_program_json",
+        "event_start": "2026-07-06",
+        "event_end": "2026-07-11",
         "program_url": "https://icml.cc/static/virtual/data/icml-2026-orals-posters.json",
         "main_tracks": [
           "https://openreview.net/group?id=ICML.cc/2026/Conference"

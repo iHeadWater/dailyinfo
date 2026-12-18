@@ -83,6 +83,29 @@ def test_iclr_and_icml_2026_are_stats_only_virtual_program_sources():
     }
 
 
+def test_stats_sources_carry_official_conference_event_dates():
+    sources = {
+        source["name"]: source
+        for source in _config()["sources"]
+        if source.get("category") == "conference"
+        and (source.get("stats") or {}).get("enabled")
+    }
+    assert {
+        name: (source["stats"]["event_start"], source["stats"]["event_end"])
+        for name, source in sources.items()
+    } == {
+        "openreview_neurips_2026": ("2026-12-06", "2026-12-12"),
+        "iclr_2026_stats": ("2026-04-23", "2026-04-27"),
+        "icml_2026_stats": ("2026-07-06", "2026-07-11"),
+    }
+    assert all(
+        "event_start" not in (source.get("stats") or {})
+        and "event_end" not in (source.get("stats") or {})
+        for source in _conference_sources()
+        if not (source.get("stats") or {}).get("enabled")
+    )
+
+
 def test_conference_config_does_not_carry_the_deferred_features():
     forbidden = {"filters", "retrieval", "figures", "prompt_template"}
     for source in _conference_sources():

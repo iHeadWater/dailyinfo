@@ -2178,13 +2178,13 @@ PROBES: tuple[Probe, ...] = (
         ),
     ),
     Probe(
-        label="the default MCP snapshot is the newest date, not the newest fetch",
-        path="scripts/mcp_queries.py",
-        old='            + " ORDER BY snapshot_date DESC, fetched_at_ms DESC, source ASC, "',
-        new='            + " ORDER BY  fetched_at_ms DESC, snapshot_date DESC, source ASC, "',
+        label="default conference selection follows the event timeline",
+        path="scripts/conference_selection.py",
+        old="    return max(ranked, key=lambda item: (item[2], item[3]))[1]",
+        new="    return min(ranked, key=lambda item: (item[2], item[3]))[1]",
         test=(
-            "tests/test_mcp_readonly.py"
-            "::test_conference_queries_default_to_the_latest_single_snapshot"
+            "tests/test_conference_selection.py"
+            "::test_latest_conference_follows_event_timeline_not_snapshot_recency"
         ),
     ),
     Probe(
@@ -2226,11 +2226,11 @@ PROBES: tuple[Probe, ...] = (
     Probe(
         label="a partial conference run publishes with every source config",
         path="scripts/conference_stats.py",
-        old="                source_cfgs=all_source_cfgs,",
-        new="                source_cfgs={item['name']: item for item, _ in plan},",
+        old="            source_cfgs=all_source_cfgs,",
+        new="            source_cfgs={item['name']: item for item, _ in plan},",
         test=(
             "tests/test_conference_stats.py"
-            "::test_partial_source_force_keeps_other_sources_watchlist_config"
+            "::test_partial_source_force_does_not_republish_an_older_conference"
         ),
     ),
     Probe(
@@ -2294,13 +2294,13 @@ PROBES: tuple[Probe, ...] = (
         ),
     ),
     Probe(
-        label="an unchanged rerun publishes a repaired earlier briefing date",
+        label="an already published conference fingerprint is not republished",
         path="scripts/conference_stats.py",
-        old="                if _briefing_needs_repair(store, target_date, rows):",
-        new="                if False:",
+        old="        if published_entry is not None and featured_matches:",
+        new="        if False:",
         test=(
             "tests/test_conference_stats.py"
-            "::test_unchanged_rerun_repairs_a_non_latest_missing_briefing"
+            "::test_same_conference_content_on_later_snapshot_is_not_republished"
         ),
     ),
     Probe(
@@ -2383,13 +2383,13 @@ PROBES: tuple[Probe, ...] = (
         ),
     ),
     Probe(
-        label="report-only changes wait for an explicit force rebuild",
+        label="report configuration is part of the conference content fingerprint",
         path="scripts/conference_stats.py",
-        old="    if _load_briefing_state().get(snapshot_date) != fingerprint:",
-        new="    if True:",
+        old='        "report": report_config,',
+        new='        "report": {},',
         test=(
             "tests/test_conference_stats.py"
-            "::test_report_config_change_without_force_does_not_republish"
+            "::test_report_config_change_without_force_republishes_new_render"
         ),
     ),
     Probe(

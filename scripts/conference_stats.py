@@ -30,6 +30,11 @@ from zoneinfo import ZoneInfo
 
 from conference_institutions import AliasTable, InstitutionNormalizer, load_alias_table
 from conference_program import load_program
+from conference_selection import (
+    ConferenceSelectionError,
+    event_dates,
+    select_featured_snapshot,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -1405,12 +1410,17 @@ def _snapshot_time(snapshot: dict) -> datetime:
 
 
 def publish_conference_briefing(
-    snapshot_date: str,
+    snapshot_date: str | None = None,
     *,
     source_cfgs: dict[str, dict] | None = None,
     alias_table: AliasTable | None = None,
 ) -> Any:
-    """Rebuild the canonical ``conference-{date}`` briefing from stored rows."""
+    """Publish the single latest conference on the event-date timeline.
+
+    Per-source archives stay complete.  The canonical ``conference`` briefing
+    is the push artifact: it features only the event-date-latest conference and
+    skips a conference fingerprint that has already been published.
+    """
 
     from paths import CONFERENCE_DIR, PROJECT_ROOT
     from publication import (
@@ -1419,11 +1429,13 @@ def publish_conference_briefing(
         PublicationFinalizer,
         PublicationItemInput,
         PublicationStore,
+        bundle_content_hash,
     )
     from conference_store import ConferenceStore
     from sources_config import load_config
 
-    _validate_snapshot_date(snapshot_date)
+    if snapshot_date is not None:
+        _validate_snapshot_date(snapshot_date)
     if alias_table is None:
         alias_table = load_alias_table(
             PROJECT_ROOT / "config" / "institution_aliases.json"
@@ -1440,72 +1452,128 @@ def publish_conference_briefing(
         raise ConferenceStatsError("conference store does not exist")
     conference_store = ConferenceStore(store_path)
     try:
-        snapshot_rows = conference_store.list_archive_snapshots(date=snapshot_date)
-        if not snapshot_rows:
-            raise ConferenceStatsError(f"no archive snapshots for {snapshot_date}")
-        fingerprint = _snapshot_fingerprint(snapshot_rows)
-        entries: list[tuple[dict, dict | None, dict]] = []
-        for row in sorted(snapshot_rows, key=lambda item: item["source"]):
-            source = row["source"]
-            loaded = conference_store.load_archive_snapshot(row["snapshot_id"])
-            if loaded is None:
-                raise ConferenceStatsError("archive snapshot disappeared")
-            previous = None
-            for candidate in conference_store.list_archive_snapshots(source=source):
-                if candidate["snapshot_date"] < snapshot_date:
-                    previous = conference_store.load_archive_snapshot(
-                        candidate["snapshot_id"]
-                    )
-                    break
-            source_cfg = source_cfgs.get(source, {})
-            report_config = normalize_report_config(
-                ((source_cfg.get("stats") or {}).get("report"))
+        all_rows = conference_store.list_archive_snapshots()
+        selected = select_featured_snapshot(
+            all_rows,
+            source_cfgs,
+            snapshot_date=snapshot_date,
+        )
+        if selected is None:
+            logger.warning(
+                "no conference snapshot with valid event dates; briefing not published"
             )
-            entries.append((loaded, previous, report_config))
+            return None
+        selected_date = selected["snapshot_date"]
+        source = selected["source"]
+        source_cfg = source_cfgs.get(source, {})
+        fingerprint = _conference_content_fingerprint(selected, source_cfg)
+
+        # A same-content newer snapshot must not push again.  The stored
+        # briefing id is the canonical record of the already-pushed content.
+        state = _load_briefing_state()
+        published_entry = _published_entry(state, source, fingerprint)
+        featured = state.get("featured")
+        featured_matches = (
+            isinstance(featured, dict)
+            and featured.get("source") == source
+            and featured.get("fingerprint") == fingerprint
+        )
+        if published_entry is not None and featured_matches:
+            try:
+                already = PublicationStore().load_bundle(
+                    published_entry["briefing_id"]
+                )
+            except (FileNotFoundError, OSError, ValueError):
+                already = None
+            if (
+                already is not None
+                and any(
+                    item.id == published_entry.get("item_id")
+                    for item in already.items
+                )
+                and published_entry.get("content_hash")
+                == bundle_content_hash(already)
+            ):
+                return already
+
+        loaded = conference_store.load_archive_snapshot(selected["snapshot_id"])
+        if loaded is None:
+            raise ConferenceStatsError("archive snapshot disappeared")
+        previous = None
+        for candidate in conference_store.list_archive_snapshots(source=source):
+            if candidate["snapshot_date"] < selected_date:
+                previous = conference_store.load_archive_snapshot(
+                    candidate["snapshot_id"]
+                )
+                break
     finally:
         conference_store.close()
 
-    parts = [f"# 会议统计快照 {snapshot_date}"]
-    item_inputs = []
-    timestamps: list[datetime] = []
-    for loaded, previous, report_config in entries:
-        snapshot = loaded["snapshot"]
-        source = snapshot["source"]
-        display_name = str(snapshot.get("display_name") or source)
-        parts.append(
-            f"## {_cell(display_name)}（{_cell(source)}）\n\n"
-            + render_report(
-                loaded,
-                report_config=report_config,
-                previous=previous,
-                alias_table=alias_table,
+    publication_date = selected_date
+    if isinstance(featured, dict):
+        try:
+            featured_bundle = PublicationStore().load_bundle(
+                featured["briefing_id"]
             )
-        )
-        moment = _snapshot_time(snapshot)
-        timestamps.append(moment)
-        item_inputs.append(
-            PublicationItemInput(
-                source_name=display_name,
-                source_url=str(snapshot.get("program_url", "")),
-                source_published_at=None,
-                title=f"{display_name} 会议统计（{snapshot_date}）",
-                summary=_overview_summary(loaded),
-                why_it_matters=None,
-                authors=[],
-                tags=["conference", "stats"],
-                language="zh-CN",
-                retrieved_at=moment,
-                published_at=moment,
-                external_id=None,
-                explicit_id=f"{source}-stats-{snapshot_date}",
+        except (FileNotFoundError, OSError, ValueError):
+            featured_bundle = None
+        if (
+            featured_bundle is not None
+            and featured.get("content_hash") == bundle_content_hash(featured_bundle)
+        ):
+            previous_date = featured.get("publication_date") or featured.get(
+                "snapshot_date"
             )
+            if isinstance(previous_date, str) and previous_date > publication_date:
+                publication_date = previous_date
+    _validate_snapshot_date(publication_date)
+
+    snapshot = loaded["snapshot"]
+    display_name = str(snapshot.get("display_name") or source)
+    report_config = normalize_report_config(
+        ((source_cfg.get("stats") or {}).get("report"))
+    )
+    event_label = ""
+    try:
+        bounds = event_dates(source_cfg)
+    except ConferenceSelectionError:
+        bounds = None
+    if bounds is not None:
+        event_label = f"会议时间：{bounds[0].isoformat()} 至 {bounds[1].isoformat()}\n\n"
+    parts = [
+        f"# 会议统计快照 {publication_date}",
+        f"## {_cell(display_name)}（{_cell(source)}）\n\n"
+        f"{event_label}"
+        + render_report(
+            loaded,
+            report_config=report_config,
+            previous=previous,
+            alias_table=alias_table,
+        ),
+    ]
+    moment = _snapshot_time(snapshot)
+    item_inputs = [
+        PublicationItemInput(
+            source_name=display_name,
+            source_url=str(snapshot.get("program_url", "")),
+            source_published_at=None,
+            title=f"{display_name} 会议统计（{publication_date}）",
+            summary=_overview_summary(loaded),
+            why_it_matters=None,
+            authors=[],
+            tags=["conference", "stats"],
+            language="zh-CN",
+            retrieved_at=moment,
+            published_at=moment,
+            external_id=None,
+            explicit_id=f"{source}-stats-{publication_date}",
         )
+    ]
     body = "\n\n".join(parts).rstrip() + "\n"
-    moment = max(timestamps)
     briefing_input = PublicationBriefingInput(
         category="conference",
-        date=snapshot_date,
-        title=f"会议统计快照 {snapshot_date}",
+        date=publication_date,
+        title=f"会议统计快照 {publication_date}",
         generated_at=moment,
         published_at=moment,
         updated_at=None,
@@ -1533,7 +1601,19 @@ def publish_conference_briefing(
                     ) from None
         result = publication_store.save(bundle)
         state = _load_briefing_state()
-        state[snapshot_date] = fingerprint
+        _mark_published(
+            state,
+            source,
+            {
+                "fingerprint": fingerprint,
+                "briefing_id": briefing_id,
+                "item_id": f"{source}-stats-{publication_date}",
+                "snapshot_id": selected["snapshot_id"],
+                "snapshot_date": selected_date,
+                "publication_date": publication_date,
+                "content_hash": bundle_content_hash(result.bundle),
+            },
+        )
         _save_briefing_state(state)
     return result.bundle
 
@@ -1598,43 +1678,34 @@ def _export_is_current(export_dir: Path, snapshot: dict) -> bool:
     )
 
 
-def _briefing_has_source_item(snapshot_date: str, source: str) -> bool:
-    from publication import PublicationStore
+_BRIEFING_STATE_VERSION = 2
 
+
+def _conference_content_fingerprint(snapshot: dict, source_cfg: dict) -> str:
+    stats = source_cfg.get("stats") if isinstance(source_cfg, dict) else None
+    report_config = normalize_report_config(
+        (stats or {}).get("report") if isinstance(stats, dict) else None
+    )
     try:
-        bundle = PublicationStore().load_bundle(f"conference-{snapshot_date}")
-    except FileNotFoundError:
-        return False
-    except Exception:
-        return False
-    return any(item.id == f"{source}-stats-{snapshot_date}" for item in bundle.items)
-
-
-def _snapshot_fingerprint(rows: list[dict]) -> str:
-    payload = [
-        [
-            row.get("snapshot_id"),
-            row.get("feed_sha256"),
-            row.get("alias_table_sha256"),
-            row.get("fetched_at_ms"),
-            row.get("created_ms"),
-            row.get("denominator_papers"),
-            row.get("record_count"),
-            row.get("duplicate_records"),
-            row.get("field_source"),
-            row.get("provider"),
-        ]
-        for row in sorted(
-            rows,
-            key=lambda item: (
-                str(item.get("snapshot_date", "")),
-                str(item.get("source", "")),
-                str(item.get("snapshot_id", "")),
-            ),
-        )
-    ]
+        bounds = event_dates(source_cfg) if isinstance(source_cfg, dict) else None
+    except ConferenceSelectionError:
+        bounds = None
+    payload = {
+        "source": snapshot.get("source"),
+        "display_name": snapshot.get("display_name"),
+        "program_url": snapshot.get("program_url"),
+        "feed_sha256": snapshot.get("feed_sha256"),
+        "alias_table_sha256": snapshot.get("alias_table_sha256"),
+        "provider": snapshot.get("provider"),
+        "field_source": snapshot.get("field_source"),
+        "event_start": bounds[0].isoformat() if bounds else None,
+        "event_end": bounds[1].isoformat() if bounds else None,
+        "report": report_config,
+    }
     return hashlib.sha256(
-        json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        json.dumps(
+            payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+        ).encode("utf-8")
     ).hexdigest()
 
 
@@ -1644,24 +1715,97 @@ def _briefing_state_path() -> Path:
     return CONFERENCE_STATS_DIR / "briefing_state.json"
 
 
-def _load_briefing_state() -> dict[str, str]:
+def _empty_briefing_state() -> dict:
+    return {"version": _BRIEFING_STATE_VERSION, "published": {}}
+
+
+def _load_briefing_state() -> dict:
     try:
         payload = json.loads(_briefing_state_path().read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return {}
-    if not isinstance(payload, dict):
-        return {}
-    dates = payload.get("dates")
-    if not isinstance(dates, dict):
-        return {}
-    return {str(key): value for key, value in dates.items() if isinstance(value, str)}
+        return _empty_briefing_state()
+    if not isinstance(payload, dict) or payload.get("version") != 2:
+        # v1 was a date-keyed fingerprint map for the old aggregate briefing;
+        # that format cannot prove any per-conference content was published.
+        return _empty_briefing_state()
+    published: dict[str, list[dict]] = {}
+    raw_published = payload.get("published")
+    if isinstance(raw_published, dict):
+        for raw_source, raw_entries in raw_published.items():
+            if not isinstance(raw_entries, list):
+                continue
+            entries = []
+            for raw_entry in raw_entries:
+                if not isinstance(raw_entry, dict):
+                    continue
+                fingerprint = raw_entry.get("fingerprint")
+                briefing_id = raw_entry.get("briefing_id")
+                if not isinstance(fingerprint, str) or not isinstance(
+                    briefing_id, str
+                ):
+                    continue
+                entry = {
+                    "fingerprint": fingerprint,
+                    "briefing_id": briefing_id,
+                }
+                for key in (
+                    "item_id",
+                    "snapshot_id",
+                    "snapshot_date",
+                    "publication_date",
+                    "content_hash",
+                ):
+                    value = raw_entry.get(key)
+                    if isinstance(value, str):
+                        entry[key] = value
+                entries.append(entry)
+            if entries:
+                published[str(raw_source)] = entries
+    state = {"version": _BRIEFING_STATE_VERSION, "published": published}
+    featured = payload.get("featured")
+    if isinstance(featured, dict):
+        cleaned = {
+            key: featured.get(key)
+            for key in (
+                "source",
+                "fingerprint",
+                "briefing_id",
+                "snapshot_id",
+                "snapshot_date",
+                "publication_date",
+                "content_hash",
+            )
+            if isinstance(featured.get(key), str) and featured.get(key)
+        }
+        if len(cleaned) == 7:
+            try:
+                _validate_snapshot_date(cleaned["snapshot_date"])
+                _validate_snapshot_date(cleaned["publication_date"])
+            except ConferenceStatsError:
+                pass
+            else:
+                matching_entry = any(
+                    entry.get("fingerprint") == cleaned["fingerprint"]
+                    and entry.get("briefing_id") == cleaned["briefing_id"]
+                    and entry.get("content_hash") == cleaned["content_hash"]
+                    and entry.get("snapshot_date") == cleaned["snapshot_date"]
+                    for entry in published.get(cleaned["source"], [])
+                )
+                if (
+                    cleaned["publication_date"] >= cleaned["snapshot_date"]
+                    and cleaned["briefing_id"]
+                    == f"conference-{cleaned['publication_date']}"
+                    and matching_entry
+                ):
+                    state["featured"] = cleaned
+    return state
 
 
-def _save_briefing_state(dates: dict[str, str]) -> None:
+def _save_briefing_state(state: dict) -> None:
     _atomic_write_text(
         _briefing_state_path(),
         json.dumps(
-            {"version": 1, "dates": dates},
+            state,
             ensure_ascii=False,
             sort_keys=True,
             indent=2,
@@ -1670,18 +1814,30 @@ def _save_briefing_state(dates: dict[str, str]) -> None:
     )
 
 
-def _briefing_needs_repair(store, snapshot_date: str, rows: list[dict]) -> bool:
-    from publication import PublicationStore
+def _published_entry(state: dict, source: str, fingerprint: str) -> dict | None:
+    for entry in state.get("published", {}).get(source, []):
+        if entry.get("fingerprint") == fingerprint:
+            return entry
+    return None
 
-    fingerprint = _snapshot_fingerprint(rows)
-    if _load_briefing_state().get(snapshot_date) != fingerprint:
-        return True
-    try:
-        bundle = PublicationStore().load_bundle(f"conference-{snapshot_date}")
-    except (FileNotFoundError, OSError, ValueError):
-        return True
-    expected_ids = {f"{row['source']}-stats-{snapshot_date}" for row in rows}
-    return not expected_ids <= {item.id for item in bundle.items}
+
+def _mark_published(state: dict, source: str, entry: dict) -> None:
+    entries = state.setdefault("published", {}).setdefault(source, [])
+    for index, existing in enumerate(entries):
+        if existing.get("fingerprint") == entry.get("fingerprint"):
+            entries[index] = entry
+            break
+    else:
+        entries.append(entry)
+    state["featured"] = {
+        "source": source,
+        "fingerprint": entry.get("fingerprint"),
+        "briefing_id": entry.get("briefing_id"),
+        "snapshot_id": entry.get("snapshot_id"),
+        "snapshot_date": entry.get("snapshot_date"),
+        "publication_date": entry.get("publication_date"),
+        "content_hash": entry.get("content_hash"),
+    }
 
 
 def _mirror_is_current(mirror_path: Path, store) -> bool:
@@ -1818,7 +1974,6 @@ def run_conference_stats(
     store = ConferenceStore(CONFERENCE_DIR / "conference.sqlite3")
     updated = False
     needs_mirror = False
-    publish_dates: set[str] = set()
     try:
         for source_cfg, report_config in plan:
             name = str(source_cfg.get("name") or "?")
@@ -1864,9 +2019,6 @@ def run_conference_stats(
                     ):
                         needs_mirror = True
                         repairs.append("mirror")
-                    if not _briefing_has_source_item(latest["snapshot_date"], name):
-                        publish_dates.add(latest["snapshot_date"])
-                        repairs.append("briefing")
                     reason = "feed and alias table unchanged"
                     if repairs:
                         reason += "; repaired missing: " + ", ".join(repairs)
@@ -1914,7 +2066,6 @@ def run_conference_stats(
                     alias_table=alias_table,
                 )
                 updated = True
-                publish_dates.add(date_value)
                 results.append(
                     {
                         "source": name,
@@ -1965,15 +2116,6 @@ def run_conference_stats(
                 )
             except Exception as exc:
                 failures.append(f"export {source_name} {row_date}: {exc}")
-        rows_by_date: dict[str, list[dict]] = {}
-        for row in all_snapshots:
-            rows_by_date.setdefault(row["snapshot_date"], []).append(row)
-        for target_date, rows in sorted(rows_by_date.items()):
-            try:
-                if _briefing_needs_repair(store, target_date, rows):
-                    publish_dates.add(target_date)
-            except Exception as exc:
-                failures.append(f"briefing check {target_date}: {exc}")
     finally:
         store.close()
 
@@ -1985,15 +2127,13 @@ def run_conference_stats(
             )
         except Exception as exc:
             failures.append(f"mirror: {exc}")
-    for target_date in sorted(publish_dates):
-        try:
-            publish_conference_briefing(
-                target_date,
-                source_cfgs=all_source_cfgs,
-                alias_table=alias_table,
-            )
-        except Exception as exc:
-            failures.append(f"publication {target_date}: {exc}")
+    try:
+        publish_conference_briefing(
+            source_cfgs=all_source_cfgs,
+            alias_table=alias_table,
+        )
+    except Exception as exc:
+        failures.append(f"publication: {exc}")
     if failures:
         raise ConferenceStatsError(
             "conference statistics failed: " + "; ".join(failures)

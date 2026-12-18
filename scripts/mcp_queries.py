@@ -27,6 +27,7 @@ from .publication.serialization import (
 )
 from .publication.store import CorruptPublicationError, PublicationStore
 from .publication.validation import validate_category, validate_id
+from .conference_selection import select_featured_snapshot
 
 MAX_FILE_BYTES = 16 * 1024 * 1024
 MAX_CONFERENCE_MIRROR_BYTES = 256 * 1024 * 1024
@@ -141,6 +142,7 @@ class ReadOnlyQueries:
         visibility="delivered",
         funding_dir=None,
         conference_stats_dir=None,
+        conference_source_cfgs=None,
     ):
         self.root = Path(root)
         if visibility not in {"delivered", "generated"}:
@@ -154,6 +156,11 @@ class ReadOnlyQueries:
         self.funding_dir = Path(funding_dir) if funding_dir is not None else None
         self.conference_stats_dir = (
             Path(conference_stats_dir) if conference_stats_dir is not None else None
+        )
+        self.conference_source_cfgs = (
+            dict(conference_source_cfgs)
+            if conference_source_cfgs is not None
+            else None
         )
 
     def _signature(self):
@@ -668,8 +675,24 @@ class ReadOnlyQueries:
             if fd is not None:
                 os.close(fd)
 
-    @staticmethod
-    def _resolve_conference_snapshot(connection, source, snapshot_date):
+    def _conference_source_configs(self):
+        if self.conference_source_cfgs is None:
+            try:
+                from .sources_config import load_config
+
+                cfg = load_config()
+                self.conference_source_cfgs = {
+                    source["name"]: source
+                    for source in cfg.get("sources", [])
+                    if isinstance(source, dict)
+                    and source.get("category") == "conference"
+                    and isinstance(source.get("name"), str)
+                }
+            except Exception:
+                self.conference_source_cfgs = {}
+        return self.conference_source_cfgs
+
+    def _resolve_conference_snapshot(self, connection, source, snapshot_date):
         clauses = []
         params = []
         if source is not None:
@@ -679,16 +702,19 @@ class ReadOnlyQueries:
             clauses.append("snapshot_date = ?")
             params.append(snapshot_date)
         where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
-        row = connection.execute(
-            "SELECT * FROM archive_snapshots"
-            + where
-            + " ORDER BY snapshot_date DESC, fetched_at_ms DESC, source ASC, "
-            "track ASC LIMIT 1",
+        rows = connection.execute(
+            "SELECT * FROM archive_snapshots" + where,
             params,
-        ).fetchone()
-        if row is None:
+        ).fetchall()
+        snapshot = select_featured_snapshot(
+            [dict(row) for row in rows],
+            self._conference_source_configs(),
+            source=source,
+            snapshot_date=snapshot_date,
+        )
+        if snapshot is None:
             raise QueryError("NOT_FOUND")
-        return dict(row)
+        return snapshot
 
     @staticmethod
     def _conference_delta(connection, snapshot, canonical, fields):

@@ -15,6 +15,41 @@ from scripts.mcp_queries import QueryError, ReadOnlyQueries
 
 FIXTURE = Path(__file__).parent / "fixtures/publication_v1/bundle.json"
 
+_CONFERENCE_SOURCE_CFGS = {
+    "openreview_neurips_2026": {
+        "name": "openreview_neurips_2026",
+        "stats": {
+            "enabled": True,
+            "event_start": "2026-12-06",
+            "event_end": "2026-12-12",
+        },
+    },
+    "openreview_icml_2026": {
+        "name": "openreview_icml_2026",
+        "stats": {
+            "enabled": True,
+            "event_start": "2026-07-06",
+            "event_end": "2026-07-11",
+        },
+    },
+    "iclr_2026_stats": {
+        "name": "iclr_2026_stats",
+        "stats": {
+            "enabled": True,
+            "event_start": "2026-04-23",
+            "event_end": "2026-04-27",
+        },
+    },
+    "icml_2026_stats": {
+        "name": "icml_2026_stats",
+        "stats": {
+            "enabled": True,
+            "event_start": "2026-07-06",
+            "event_end": "2026-07-11",
+        },
+    },
+}
+
 
 def seed(
     root, *, day="2026-08-27", category="papers", sink="discord", status="success"
@@ -527,7 +562,10 @@ def _conference_queries(tmp_path):
         stats_dir / "conference_stats.sqlite3",
     )
     return ReadOnlyQueries(
-        tmp_path / "root", visibility="generated", conference_stats_dir=stats_dir
+        tmp_path / "root",
+        visibility="generated",
+        conference_stats_dir=stats_dir,
+        conference_source_cfgs=_CONFERENCE_SOURCE_CFGS,
     )
 
 
@@ -544,7 +582,7 @@ def _conference_queries_with_new_stats_sources(tmp_path):
         (
             "iclr_2026_stats",
             "ICLR 2026",
-            "2026-12-15",
+            "2026-12-16",
             30_000,
             [
                 _conf_record(
@@ -615,7 +653,10 @@ def _conference_queries_with_new_stats_sources(tmp_path):
         stats_dir / "conference_stats.sqlite3",
     )
     return ReadOnlyQueries(
-        tmp_path / "root", visibility="generated", conference_stats_dir=stats_dir
+        tmp_path / "root",
+        visibility="generated",
+        conference_stats_dir=stats_dir,
+        conference_source_cfgs=_CONFERENCE_SOURCE_CFGS,
     )
 
 
@@ -654,9 +695,13 @@ def test_conference_queries_new_stats_sources_are_isolated_and_keep_defaults(tmp
     queries = _conference_queries_with_new_stats_sources(tmp_path)
 
     default = queries.conference_overview()
-    assert default["source"] == "iclr_2026_stats"
+    assert default["source"] == "openreview_neurips_2026"
     assert default["snapshot_date"] == "2026-12-15"
-    assert default["denominator_papers"] == 2
+    assert default["denominator_papers"] == 3
+    assert (
+        queries.conference_overview(snapshot_date="2026-12-14")["source"]
+        == "icml_2026_stats"
+    )
 
     neurips = queries.conference_overview(source="openreview_neurips_2026")
     assert neurips["source"] == "openreview_neurips_2026"
@@ -727,6 +772,23 @@ def test_conference_queries_new_stats_sources_are_isolated_and_keep_defaults(tmp
         ],
         tmp_path,
     )
+
+
+def test_conference_explicit_source_still_works_without_event_dates(tmp_path):
+    _conference_queries(tmp_path)
+    root = tmp_path / "root"
+    stats_dir = root / "conference" / "stats"
+    queries = ReadOnlyQueries(
+        root,
+        visibility="generated",
+        conference_stats_dir=stats_dir,
+        conference_source_cfgs={},
+    )
+
+    explicit = queries.conference_overview(source="openreview_neurips_2026")
+    assert explicit["source"] == "openreview_neurips_2026"
+    with pytest.raises(QueryError, match="NOT_FOUND"):
+        queries.conference_overview()
 
 
 def test_conference_queries_institutions_fields_and_paper_search(tmp_path):

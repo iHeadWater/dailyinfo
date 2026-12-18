@@ -93,7 +93,7 @@ bearer_token_env_var = "DAILYINFO_BEARER_KEY"
 | `dailyinfo_get_briefing` | 用返回的 `briefing_id` 读取正文和 `item_ids`；正文默认 12000 字符，最大 20000，长正文继续传入 `next_cursor` |
 | `dailyinfo_get_item` | 传入 `briefing_id`、`item_id`，读取已保存的摘要、作者、标签、来源链接；不下载全文 |
 | `dailyinfo_list_funding_notices` | **仅 `generated` 模式**；读取资助通知台账，返回 typed 的 `deadline`、`days_left`、`notice_type`，默认按截止日升序、未标注截止排最后。可按 `deadline_within_days` 过滤，默认隐藏已过期；未标注截止的通知按发布日期只保留 30 天，更早的需 `include_expired=true` 才返回；`include_undated` 控制是否返回未标注截止的条目；`limit` 最大 500 |
-| `dailyinfo_conference_overview` | **仅 `generated` 模式且镜像存在**；会议统计总览：分母、领域构成、Top 归一机构、机构类型份额、未归一汇总、delta 与快照元数据；默认取全体会议中最新的一份快照，可传 `source`/`snapshot_date` |
+| `dailyinfo_conference_overview` | **仅 `generated` 模式且镜像存在**；会议统计总览：分母、领域构成、Top 归一机构、机构类型份额、未归一汇总、delta 与快照元数据；默认按会议举办日期（`event_start`/`event_end`）取最新一届，再取该会议的最新快照，可传 `source`/`snapshot_date` |
 | `dailyinfo_list_conference_institutions` | **仅 `generated` 模式且镜像存在**；归一机构排行/搜索；`unmapped=true` 时只返回未归一原始串清单（不排名）；可按 `query`、`field` 过滤，支持 `cursor` 分页 |
 | `dailyinfo_get_conference_institution` | 单个归一机构的论文数、领域构成与代表论文（无作者姓名）；未归一原始串请用上一工具 + 论文检索 |
 | `dailyinfo_list_conference_fields` | 会议官方 topic 领域排行/搜索（`query` 匹配 field 或 field_group 子串），带占比与分页 |
@@ -102,7 +102,7 @@ bearer_token_env_var = "DAILYINFO_BEARER_KEY"
 
 分类为 `papers`、`ai_news`、`arxiv`、`code`、`resource`、`funding`、`conference`，日期格式 `YYYY-MM-DD`。`conference` 的 canonical 简报是快照日产物；会议统计的 6 个专用工具在 `generated` 模式下读取只读镜像（`DAILYINFO_MCP_CONFERENCE_STATS_DIR`，compose 默认只读挂载 `/data/conference/stats`），镜像或目录缺失时工具不注册。镜像不含作者姓名、投稿/评审表或主库其他表。**81 的 `generated` 模式不要传 `sink` 参数**；传入渠道会被拒绝，避免把已生成内容误标为已推送。
 
-会议统计的 `source` 目前包括 `openreview_neurips_2026`、`iclr_2026_stats` 和 `icml_2026_stats`。省略 `source` 时仍只返回全体会议中最新的一份快照，不跨会议聚合；要查看某个会议请显式传 `source`（可同时传 `snapshot_date`）。
+会议统计的 `source` 目前包括 `openreview_neurips_2026`、`iclr_2026_stats` 和 `icml_2026_stats`。省略 `source` 时按**会议时间线**（不是快照生成时间）只返回最新一届的一个快照，不跨会议聚合；要查看某个会议请显式传 `source`（可同时传 `snapshot_date`）。缺少 `event_start`/`event_end` 的 source 不参与默认选择，但仍可按显式 `source` 查询。
 
 资助通知（`funding`）刻意不进入 Discord 投递：它在 `generated` 模式下通过 canonical 简报和 `dailyinfo_list_funding_notices` 读取，因此**不受 `delivered` 可见性支持**。台账路径由 `DAILYINFO_MCP_FUNDING_DIR` 指向（compose 默认挂载 `/data/funding`）；文件缺失时工具返回 `CONTENT_UNAVAILABLE`，而不是空列表。
 

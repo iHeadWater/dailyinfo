@@ -70,19 +70,35 @@ def _alias_table(tmp_path):
     return load_alias_table(path)
 
 
-def _source_cfg():
+def _source_cfg(
+    name="openreview_neurips_2026",
+    display_name="NeurIPS 2026",
+    event_start="2026-12-06",
+    event_end="2026-12-12",
+):
     return {
-        "name": "openreview_neurips_2026",
-        "display_name": "NeurIPS 2026",
+        "name": name,
+        "display_name": display_name,
         "stats": {
             "enabled": True,
             "provider": "virtual_program_json",
+            "event_start": event_start,
+            "event_end": event_end,
             "program_url": PROGRAM_URL,
             "main_tracks": [MAIN_TRACK],
             "accepted_prefix": "Accept",
             "field_source": "topic",
         },
     }
+
+
+def _other_conference_cfg(name, display_name, event_start, event_end):
+    return _source_cfg(
+        name=name,
+        display_name=display_name,
+        event_start=event_start,
+        event_end=event_end,
+    )
 
 
 def _record(
@@ -615,6 +631,288 @@ def test_publish_conference_briefing_builds_bundle_and_voids_only_web(tmp_path):
     assert state.delivered_at is not None
 
 
+def test_publish_conference_briefing_contains_only_timeline_latest_conference(tmp_path):
+    configs = {
+        "openreview_neurips_2026": _source_cfg(),
+        "iclr_2026_stats": _other_conference_cfg(
+            "iclr_2026_stats", "ICLR 2026", "2026-04-23", "2026-04-27"
+        ),
+        "icml_2026_stats": _other_conference_cfg(
+            "icml_2026_stats", "ICML 2026", "2026-07-06", "2026-07-11"
+        ),
+    }
+    for cfg in configs.values():
+        _save_built(tmp_path, _build(tmp_path, source_cfg=cfg))
+
+    bundle = publish_conference_briefing(
+        "2026-12-15", source_cfgs=configs, alias_table=_alias_table(tmp_path)
+    )
+
+    assert [item.id for item in bundle.items] == [
+        "openreview_neurips_2026-stats-2026-12-15"
+    ]
+    assert "NeurIPS 2026 主会共 3 篇" in bundle.briefing.body
+    assert "ICLR 2026" not in bundle.briefing.body
+    assert "ICML 2026" not in bundle.briefing.body
+
+
+def test_same_conference_content_on_later_snapshot_is_not_republished(tmp_path):
+    configs = {"openreview_neurips_2026": _source_cfg()}
+    table = _alias_table(tmp_path)
+    _save_built(tmp_path, _build(tmp_path, snapshot_date="2026-12-14"))
+    first = publish_conference_briefing(
+        source_cfgs=configs, alias_table=table
+    )
+    assert first.briefing.id == "conference-2026-12-14"
+
+    _save_built(tmp_path, _build(tmp_path, snapshot_date="2026-12-15"))
+    again = publish_conference_briefing(source_cfgs=configs, alias_table=table)
+
+    assert again.briefing.id == "conference-2026-12-14"
+    with pytest.raises(FileNotFoundError):
+        PublicationStore().load_bundle("conference-2026-12-15")
+
+
+def test_changed_latest_conference_content_is_republished(tmp_path):
+    configs = {"openreview_neurips_2026": _source_cfg()}
+    table = _alias_table(tmp_path)
+    _save_built(tmp_path, _build(tmp_path))
+    first = publish_conference_briefing(source_cfgs=configs, alias_table=table)
+    old_body = first.briefing.body
+
+    changed = _build(
+        tmp_path,
+        program=_program_from_records(
+            [
+                _record(
+                    "p1",
+                    title="Paper One Changed",
+                    decision="Accept (oral)",
+                    eventtype="Oral",
+                    authors=[_author("Tsinghua University"), _author(None)],
+                )
+            ]
+        ),
+    )
+    _save_built(tmp_path, changed)
+    again = publish_conference_briefing(source_cfgs=configs, alias_table=table)
+
+    assert again.briefing.id == "conference-2026-12-15"
+    assert again.briefing.body != old_body
+    assert "主会共 1 篇" in again.briefing.body
+
+
+def test_non_latest_conference_change_does_not_replace_featured_briefing(tmp_path):
+    configs = {
+        "openreview_neurips_2026": _source_cfg(),
+        "iclr_2026_stats": _other_conference_cfg(
+            "iclr_2026_stats", "ICLR 2026", "2026-04-23", "2026-04-27"
+        ),
+    }
+    table = _alias_table(tmp_path)
+    for cfg in configs.values():
+        _save_built(tmp_path, _build(tmp_path, source_cfg=cfg))
+    first = publish_conference_briefing(source_cfgs=configs, alias_table=table)
+    assert "NeurIPS 2026 主会共 3 篇" in first.briefing.body
+
+    changed_iclr = _build(
+        tmp_path,
+        source_cfg=configs["iclr_2026_stats"],
+        program=_program_from_records(
+            [_record("ip1", title="ICLR replacement paper")]
+        ),
+    )
+    _save_built(tmp_path, changed_iclr)
+    again = publish_conference_briefing(source_cfgs=configs, alias_table=table)
+
+    assert again.briefing.id == "conference-2026-12-15"
+    assert again.briefing.body == first.briefing.body
+    assert [item.id for item in again.items] == [
+        "openreview_neurips_2026-stats-2026-12-15"
+    ]
+
+
+def test_v1_briefing_state_is_ignored_and_rewritten_as_v2(tmp_path):
+    from paths import CONFERENCE_STATS_DIR
+
+    _save_built(tmp_path, _build(tmp_path))
+    state_path = CONFERENCE_STATS_DIR / "briefing_state.json"
+    state_path.parent.mkdir(parents=True, exist_ok=True)
+    state_path.write_text(
+        json.dumps({"version": 1, "dates": {"2026-12-15": "old-fingerprint"}}),
+        encoding="utf-8",
+    )
+
+    publish_conference_briefing(
+        source_cfgs={"openreview_neurips_2026": _source_cfg()},
+        alias_table=_alias_table(tmp_path),
+    )
+
+    state = json.loads(state_path.read_text(encoding="utf-8"))
+    assert state["version"] == 2
+    assert "openreview_neurips_2026" in state["published"]
+
+
+def test_corrupt_briefing_state_is_rebuilt_and_replaced(tmp_path):
+    from paths import CONFERENCE_STATS_DIR
+
+    _save_built(tmp_path, _build(tmp_path))
+    state_path = CONFERENCE_STATS_DIR / "briefing_state.json"
+    state_path.parent.mkdir(parents=True, exist_ok=True)
+    state_path.write_text("not-json", encoding="utf-8")
+
+    bundle = publish_conference_briefing(
+        source_cfgs={"openreview_neurips_2026": _source_cfg()},
+        alias_table=_alias_table(tmp_path),
+    )
+
+    assert bundle.briefing.id == "conference-2026-12-15"
+    state = json.loads(state_path.read_text(encoding="utf-8"))
+    assert state["version"] == 2
+    assert state["featured"]["source"] == "openreview_neurips_2026"
+
+
+def test_publish_conference_briefing_skips_sources_without_event_dates(tmp_path):
+    _save_built(tmp_path, _build(tmp_path))
+    source = _source_cfg()
+    source["stats"].pop("event_start")
+    source["stats"].pop("event_end")
+
+    assert (
+        publish_conference_briefing(
+            source_cfgs={"openreview_neurips_2026": source},
+            alias_table=_alias_table(tmp_path),
+        )
+        is None
+    )
+    with pytest.raises(FileNotFoundError):
+        PublicationStore().load_bundle("conference-2026-12-15")
+
+
+def test_reverting_conference_content_republishes_previous_content(tmp_path):
+    configs = {"openreview_neurips_2026": _source_cfg()}
+    table = _alias_table(tmp_path)
+    first = _build(tmp_path)
+    _save_built(tmp_path, first)
+    original = publish_conference_briefing(source_cfgs=configs, alias_table=table)
+    original_body = original.briefing.body
+
+    changed = _build(
+        tmp_path,
+        program=_program_from_records(
+            [_record("p1", title="Paper One Changed")]
+        ),
+    )
+    _save_built(tmp_path, changed)
+    publish_conference_briefing(source_cfgs=configs, alias_table=table)
+
+    _save_built(tmp_path, first)
+    reverted = publish_conference_briefing(source_cfgs=configs, alias_table=table)
+
+    assert reverted.briefing.body == original_body
+    assert (
+        PublicationStore().load_bundle("conference-2026-12-15").briefing.body
+        == original_body
+    )
+
+
+def test_featured_conference_switch_back_republishes_latest_briefing_date(tmp_path):
+    source_a = _source_cfg(
+        name="source_a",
+        display_name="Source A",
+        event_start="2026-04-01",
+        event_end="2026-04-02",
+    )
+    source_b = _source_cfg(
+        name="source_b",
+        display_name="Source B",
+        event_start="2026-07-01",
+        event_end="2026-07-02",
+    )
+    configs = {"source_a": source_a, "source_b": source_b}
+    table = _alias_table(tmp_path)
+    _save_built(tmp_path, _build(tmp_path, source_cfg=source_a, snapshot_date="2026-12-14"))
+    publish_conference_briefing("2026-12-14", source_cfgs=configs, alias_table=table)
+    _save_built(tmp_path, _build(tmp_path, source_cfg=source_b, snapshot_date="2026-12-15"))
+    published_b = publish_conference_briefing(source_cfgs=configs, alias_table=table)
+    assert "Source B 主会共 3 篇" in published_b.briefing.body
+
+    source_a["stats"]["event_start"] = "2026-12-01"
+    source_a["stats"]["event_end"] = "2026-12-02"
+    republished = publish_conference_briefing(source_cfgs=configs, alias_table=table)
+
+    assert republished.briefing.id == "conference-2026-12-15"
+    assert "Source A 主会共 3 篇" in republished.briefing.body
+    latest = PublicationStore().load_bundle("conference-2026-12-15")
+    assert "Source A 主会共 3 篇" in latest.briefing.body
+
+
+def test_event_date_correction_republishes_briefing_body(tmp_path):
+    source = _source_cfg()
+    _save_built(tmp_path, _build(tmp_path, source_cfg=source))
+    table = _alias_table(tmp_path)
+    publish_conference_briefing(
+        source_cfgs={"openreview_neurips_2026": source}, alias_table=table
+    )
+
+    source["stats"]["event_end"] = "2026-12-13"
+    updated = publish_conference_briefing(
+        source_cfgs={"openreview_neurips_2026": source}, alias_table=table
+    )
+
+    assert "2026-12-06 至 2026-12-13" in updated.briefing.body
+
+
+def test_display_name_correction_republishes_briefing(tmp_path):
+    source = _source_cfg()
+    _save_built(tmp_path, _build(tmp_path, source_cfg=source))
+    table = _alias_table(tmp_path)
+    publish_conference_briefing(
+        source_cfgs={"openreview_neurips_2026": source}, alias_table=table
+    )
+
+    renamed = _source_cfg(display_name="NeurIPS 2026 Renamed")
+    _save_built(tmp_path, _build(tmp_path, source_cfg=renamed))
+    updated = publish_conference_briefing(
+        source_cfgs={"openreview_neurips_2026": renamed}, alias_table=table
+    )
+
+    assert "NeurIPS 2026 Renamed 主会共 3 篇" in updated.briefing.body
+
+
+@pytest.mark.parametrize("bad_date", ["9999-12-31", "zzz"])
+def test_corrupt_featured_publication_date_is_ignored(tmp_path, bad_date):
+    from paths import CONFERENCE_STATS_DIR
+
+    configs = {"openreview_neurips_2026": _source_cfg()}
+    table = _alias_table(tmp_path)
+    _save_built(tmp_path, _build(tmp_path))
+    publish_conference_briefing(source_cfgs=configs, alias_table=table)
+
+    state_path = CONFERENCE_STATS_DIR / "briefing_state.json"
+    state = json.loads(state_path.read_text(encoding="utf-8"))
+    state["featured"]["publication_date"] = bad_date
+    state_path.write_text(json.dumps(state), encoding="utf-8")
+
+    _save_built(
+        tmp_path,
+        _build(
+            tmp_path,
+            program=_program_from_records(
+                [_record("p1", title="Paper One Changed")]
+            ),
+        ),
+    )
+    updated = publish_conference_briefing(source_cfgs=configs, alias_table=table)
+
+    assert updated.briefing.id == "conference-2026-12-15"
+    assert "主会共 1 篇" in updated.briefing.body
+    clean_state = json.loads(state_path.read_text(encoding="utf-8"))
+    assert clean_state["featured"]["publication_date"] == "2026-12-15"
+    with pytest.raises(FileNotFoundError):
+        PublicationStore().load_bundle("conference-9999-12-31")
+
+
 def test_run_conference_stats_builds_exports_mirror_and_briefing_then_skips(
     tmp_path, monkeypatch
 ):
@@ -968,19 +1266,25 @@ def test_conference_artifacts_honor_the_group_read_policy(
         assert stat.S_IMODE(path.stat().st_mode) == expected
 
 
-def test_partial_source_force_keeps_other_sources_watchlist_config(
+def test_partial_source_force_does_not_republish_an_older_conference(
     tmp_path, monkeypatch
 ):
     table = _alias_table(tmp_path)
     monkeypatch.setattr(stats_module, "load_program", lambda cfg: _program())
     now = datetime(2026, 12, 15, 1, 0, tzinfo=timezone.utc)
-    source_a = _source_cfg()
-    source_a["name"] = "source_a"
-    source_a["display_name"] = "Source A"
+    source_a = _source_cfg(
+        name="source_a",
+        display_name="Source A",
+        event_start="2026-12-06",
+        event_end="2026-12-12",
+    )
     source_a["stats"]["report"] = {"institutions": ["Tsinghua University"]}
-    source_b = _source_cfg()
-    source_b["name"] = "source_b"
-    source_b["display_name"] = "Source B"
+    source_b = _source_cfg(
+        name="source_b",
+        display_name="Source B",
+        event_start="2026-07-06",
+        event_end="2026-07-11",
+    )
     source_b["stats"]["report"] = {"institutions": []}
 
     stats_module.run_conference_stats(
@@ -999,9 +1303,10 @@ def test_partial_source_force_keeps_other_sources_watchlist_config(
     )
 
     body = PublicationStore().load_bundle("conference-2026-12-15").briefing.body
-    a_section = body[body.index("## Source A") : body.index("## Source B")]
-    assert "- Tsinghua University：" in a_section
-    assert "未配置关注机构" not in a_section
+    assert "## Source A" in body
+    assert "## Source B" not in body
+    assert "- Tsinghua University：" in body
+    assert "未配置关注机构" not in body
 
 
 def test_unchanged_rerun_repairs_outputs_after_a_partial_failure(tmp_path, monkeypatch):
@@ -1220,7 +1525,7 @@ def test_unchanged_rerun_rewrites_exports_and_briefing_for_a_new_store_generatio
         connection.close()
 
 
-def test_unchanged_rerun_repairs_a_non_latest_missing_briefing(tmp_path, monkeypatch):
+def test_unchanged_rerun_repairs_only_the_featured_latest_briefing(tmp_path, monkeypatch):
     table = _alias_table(tmp_path)
     monkeypatch.setattr(stats_module, "load_program", lambda cfg: _program())
     now = datetime(2026, 12, 15, 1, 0, tzinfo=timezone.utc)
@@ -1235,8 +1540,9 @@ def test_unchanged_rerun_repairs_a_non_latest_missing_briefing(tmp_path, monkeyp
     )
 
     assert result[0]["status"] == "skipped"
-    assert PublicationStore().load_bundle("conference-2026-12-14")
     assert PublicationStore().load_bundle("conference-2026-12-15")
+    with pytest.raises(FileNotFoundError):
+        PublicationStore().load_bundle("conference-2026-12-14")
 
 
 def test_unchanged_rerun_self_heals_group_readable_mirror(tmp_path, monkeypatch):
@@ -1330,7 +1636,7 @@ def test_unchanged_rerun_repairs_a_changed_mirror_schema(tmp_path, monkeypatch):
         connection.close()
 
 
-def test_report_config_change_without_force_does_not_republish(tmp_path, monkeypatch):
+def test_report_config_change_without_force_republishes_new_render(tmp_path, monkeypatch):
     table = _alias_table(tmp_path)
     monkeypatch.setattr(stats_module, "load_program", lambda cfg: _program())
     now = datetime(2026, 12, 15, 1, 0, tzinfo=timezone.utc)
@@ -1360,10 +1666,11 @@ def test_report_config_change_without_force_does_not_republish(tmp_path, monkeyp
     )
 
     assert result[0]["status"] == "skipped"
-    assert (
-        PublicationStore().load_bundle("conference-2026-12-15").briefing.body
-        == first_body
-    )
+    second_body = PublicationStore().load_bundle(
+        "conference-2026-12-15"
+    ).briefing.body
+    assert second_body != first_body
+    assert "Ecole Normale Superieure" in second_body
 
 
 def test_unchanged_rerun_repairs_a_non_latest_missing_export(tmp_path, monkeypatch):

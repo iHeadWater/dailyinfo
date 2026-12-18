@@ -126,8 +126,14 @@ one complete snapshot per source/snapshot date in the `archive_*` tables of
 unique papers, not feed event rows. It writes CSV/JSON/manifest/summary exports
 under `conference/stats/{source}/{snapshot_date}/`, an archive-only read-only
 mirror at `conference/stats/conference_stats.sqlite3` for the MCP, and rebuilds
-the canonical `conference-{snapshot_date}` briefing for the Web/MCP. No Discord
-message is produced.
+the canonical `conference-{publication_date}` briefing for the Web/MCP (normally
+the selected snapshot date; a timeline switch back to an already-published
+conference reuses/replaces the latest existing briefing date). The
+briefing features only the latest conference on the official event-date
+timeline (`stats.event_start`/`stats.event_end`); it is not an aggregate of
+every source. A content fingerprint prevents the same conference content from
+being published again, while all per-source snapshots remain available through
+the statistics MCP tools. No Discord message is produced.
 
 A run that sees the same feed hash, alias-table hash, provider and field source
 skips the source (use `--force` to rebuild, including after report/watchlist
@@ -150,8 +156,7 @@ with `department`/`school`/`college`/`faculty`/`institute`/`center`/`centre`/
 tries the remaining text. Finally it splits on commas, semicolons, or `&`, and
 splits only when every segment resolves; lookalikes not in the table are not
 merged, and an unresolved string is kept as the cleaned raw value with
-`unmapped=1`. The briefing is only rebuilt when a snapshot changed;
-existing snapshots are never deleted. Pipeline 6, including this statistics
+`unmapped=1`. Existing snapshots are never deleted. Pipeline 6, including this statistics
 stage, is scheduled by the container scheduler at 05:00. The canonical briefing body starts with a deterministic
 overview; snapshot-day publication rules and source/denominator metadata are in
 `docs/publication-architecture.md` and `docs/mcp.md`.

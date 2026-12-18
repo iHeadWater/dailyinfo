@@ -20,8 +20,8 @@ FreshRSS / 网页抓取 / API / OpenReview
 七条流水线互相独立：papers、ai_news、arxiv、code、resource、conference、funding。
 七类内容（含 funding 与会议统计快照）进入 canonical `PublicationStore`；会议投稿、
 公开评审与 `archive_*` 统计快照进入独立 `conference/conference.sqlite3`，评审只推
-每篇一句话的速览。funding 不推 Discord；funding 台账与 canonical 简报、以及快照日的
-canonical `conference` 统计简报供 MCP / Web 读取。
+每篇一句话的速览。funding 不推 Discord；funding 台账与 canonical 简报、以及按会议
+时间线最新一届有变化时发布的 canonical `conference` 统计简报供 MCP / Web 读取。
 
 ---
 

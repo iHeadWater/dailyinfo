@@ -113,8 +113,10 @@ real OpenReview forum id (falling back to the feed uid when an event row omits
 and writes append-only `archive_*` tables (schema v4) to the same
 `conference.sqlite3`. Unmapped affiliations are stored with `unmapped=1` and shown
 separately, never in canonical rankings. `conference` is now a canonical
-publication category: the snapshot-day briefing is `conference-{snapshot_date}`
-(not Discord), and the MCP reads the archive-only mirror at
+publication category: the briefing is `conference-{publication_date}` (normally
+the snapshot date; a timeline switch-back reuses the latest briefing date; not
+Discord), features only the event-date-latest conference, and skips unchanged
+content fingerprints; the MCP reads the archive-only mirror at
 `conference/stats/conference_stats.sqlite3` through six `generated`-mode tools.
 The stats-enabled sources are `openreview_neurips_2026`, `iclr_2026_stats` and
 `icml_2026_stats`; the last two are `stats_only` sources over the ICLR/ICML 2026
