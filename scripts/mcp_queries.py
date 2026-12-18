@@ -680,7 +680,8 @@ class ReadOnlyQueries:
             try:
                 from .sources_config import load_config
 
-                cfg = load_config()
+                config_path = Path(__file__).resolve().parents[1] / "config" / "sources.json"
+                cfg = load_config(config_path, subscribed=False)
                 self.conference_source_cfgs = {
                     source["name"]: source
                     for source in cfg.get("sources", [])

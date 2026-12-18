@@ -9,6 +9,7 @@ into arguments to supercronic.
 from __future__ import annotations
 
 from pathlib import Path
+import stat
 
 import pytest
 import yaml
@@ -186,6 +187,15 @@ def test_producer_image_has_no_entrypoint() -> None:
     assert "tzdata" in text
     assert "supercronic" in text
     assert "--no-dev" in text
+
+
+def test_python_sources_are_readable_by_container_users() -> None:
+    unreadable = sorted(
+        path.name
+        for path in (REPO_ROOT / "scripts").glob("*.py")
+        if stat.S_IMODE(path.stat().st_mode) & 0o444 != 0o444
+    )
+    assert not unreadable
 
 
 def test_bootstrap_script_prepares_the_bind_mounts() -> None:

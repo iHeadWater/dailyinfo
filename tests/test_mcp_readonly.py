@@ -791,6 +791,30 @@ def test_conference_explicit_source_still_works_without_event_dates(tmp_path):
         queries.conference_overview()
 
 
+def test_mcp_conference_config_loads_without_scripts_on_sys_path():
+    import subprocess
+    import sys
+
+    repo_root = Path(__file__).resolve().parent.parent
+    code = (
+        "import sys\n"
+        "sys.path = [p for p in sys.path if p not in ('', 'scripts')]\n"
+        f"sys.path.insert(0, {str(repo_root)!r})\n"
+        "from scripts.mcp_queries import ReadOnlyQueries\n"
+        "queries = ReadOnlyQueries('/tmp/nonexistent')\n"
+        "cfgs = queries._conference_source_configs()\n"
+        "assert {'openreview_neurips_2026', 'iclr_2026_stats', 'icml_2026_stats'} <= set(cfgs)\n"
+        "assert cfgs['openreview_neurips_2026']['stats']['event_start'] == '2026-12-06'\n"
+    )
+    subprocess.run(
+        [sys.executable, "-c", code],
+        cwd=repo_root,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+
+
 def test_conference_queries_institutions_fields_and_paper_search(tmp_path):
     queries = _conference_queries(tmp_path)
 
