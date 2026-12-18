@@ -11,6 +11,8 @@ tag without a filled section here is rejected instead of shipping empty notes.
 
 ## [Unreleased]
 
+## [0.3.4] - 2026-12-18
+
 ### Added
 
 - ICLR 2026 and ICML 2026 conference statistics snapshots via the official
