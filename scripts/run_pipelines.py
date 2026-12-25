@@ -1200,6 +1200,37 @@ def _filter_sources(cfg: dict, category: str, *types: str) -> list[dict]:
     ]
 
 
+def _maybe_heal_rss_cache(ds: RSSDataSource) -> bool:
+    """Clear empty or oversized-TTL FreshRSS caches for an RSS source."""
+    from freshrss_cache import (
+        delete_cache_files,
+        find_empty_or_oversized_ttl_caches,
+    )
+
+    url = str(ds.config.get("url", "") or "")
+    try:
+        targets = find_empty_or_oversized_ttl_caches(FRESHRSS_DATA / "cache", url)
+    except OSError as exc:
+        log(f"  [WARN] {ds.name}: could not inspect FreshRSS cache: {exc}")
+        return False
+    if not targets:
+        return False
+    try:
+        delete_cache_files(targets)
+    except OSError as exc:
+        log(f"  [WARN] {ds.name}: could not clear FreshRSS cache: {exc}")
+        return False
+    removed = [path for path in targets if not path.exists()]
+    if not removed:
+        return False
+    names = ", ".join(path.name for path in removed)
+    log(
+        f"  [WARN] {ds.name}: cleared {len(removed)} empty/oversized-TTL FreshRSS "
+        f"cache file(s) ({names}) — next refresh will re-fetch"
+    )
+    return True
+
+
 def _process_regular_source_publication(
     ds,
     feed_cfg: dict,
@@ -1236,11 +1267,13 @@ def _process_regular_source_publication(
         if isinstance(ds, RSSDataSource):
             from freshrss_cache import record_zero_result
 
+            healed = _maybe_heal_rss_cache(ds)
             zero_days = record_zero_result(STATE_DIR, name, DATE)
-            if zero_days >= 2:
+            if zero_days >= 2 and not healed:
                 log(
                     f"  [WARN] {name}: {zero_days} consecutive days with 0 articles — "
-                    "FreshRSS cache may be stuck — run: dailyinfo cache-clear"
+                    "FreshRSS cache may be stuck — "
+                    "run: dailyinfo cache-clear --refresh"
                 )
         return 1
 
@@ -1541,7 +1574,8 @@ def _process_regular_source(
 
     if not items:
         log(f"  {name}: 0 new articles - placeholder")
-        ds.commit_seen(items)
+        if not isinstance(ds, RSSDataSource):
+            ds.commit_seen(items)
         placeholder = (
             f"# {ds.display_name} - {DATE}\n\n"
             + "\U0001f4ed 过去 {ds.lookback_hours} 小时无新内容\n"
@@ -1550,11 +1584,13 @@ def _process_regular_source(
         if isinstance(ds, RSSDataSource):
             from freshrss_cache import record_zero_result
 
+            healed = _maybe_heal_rss_cache(ds)
             zero_days = record_zero_result(STATE_DIR, name, DATE)
-            if zero_days >= 2:
+            if zero_days >= 2 and not healed:
                 log(
                     f"  [WARN] {name}: {zero_days} consecutive days with 0 articles — "
-                    f"FreshRSS cache may be stuck. Run: dailyinfo cache-clear"
+                    "FreshRSS cache may be stuck. "
+                    "Run: dailyinfo cache-clear --refresh"
                 )
         return 1
 
@@ -1734,6 +1770,15 @@ def _run_category_pipeline(
             )
         return 0
     db.row_factory = sqlite3.Row
+    from freshrss_cache import read_freshrss_cache_duration_max
+
+    cache_duration_max = read_freshrss_cache_duration_max(FRESHRSS_DATA / "config.php")
+    if cache_duration_max is not None and cache_duration_max > 3600:
+        log(
+            f"  [WARN] FreshRSS limits.cache_duration_max={cache_duration_max} "
+            "(> 3600); long upstream max-age headers can trap feeds on empty "
+            "responses."
+        )
     for name in _ensure_rss_subscriptions(cfg, db, category):
         log(f"  subscribed {name} -> FreshRSS")
     full_map, base_map = build_feed_url_map(db)

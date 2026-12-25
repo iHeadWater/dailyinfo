@@ -285,7 +285,7 @@ FRESHRSS_PASSWORD=your_freshrss_password
 | `FRESHRSS_BIND_ADDRESS` | Production FreshRSS Web UI bind address (default `127.0.0.1`) |
 | `FRESHRSS_PORT` | Production FreshRSS Web UI port (default `8081`) |
 | `FRESHRSS_IMAGE` | FreshRSS image (default `freshrss/freshrss:1.30.4`) |
-| `FRESHRSS_CRON_MIN` | In-container RSS refresh interval (default `*/15`) |
+| `FRESHRSS_CRON_MIN` | In-container RSS refresh interval (default `7,22,37,52`, staggered off `:00`); FreshRSS `limits.cache_duration_max` is kept at `3600` |
 | `FRESHRSS_LANGUAGE` | FreshRSS install language for a new data directory (default `zh-cn`) |
 | `FRESHRSS_BASE_URL` | FreshRSS `base_url` for a new install (default `http://localhost`); keep it in sync with the published port |
 | `DAILYINFO_FALLBACK_MODEL` | Fallback LLM when the primary model returns empty (default `glm-5.3-flash`, a Zhipu model name) |

@@ -126,10 +126,13 @@ FRESHRSS_PORT=8081
 # 仅首次安装使用；改端口时同步修改 base URL：
 FRESHRSS_LANGUAGE=zh-cn
 FRESHRSS_BASE_URL=http://localhost:8081
-FRESHRSS_CRON_MIN=*/15
+FRESHRSS_CRON_MIN=7,22,37,52
 ```
 
 `compose.yml` 使用 `include`，需要 Docker Compose ≥ 2.24。
+FreshRSS 刷新分钟默认错开 `:00`（`7,22,37,52`），部署脚本与文档约定
+FreshRSS 的 `limits.cache_duration_max = 3600`，避免空响应被上游长 `max-age`
+缓存到次日。
 
 ### 凭据来源
 

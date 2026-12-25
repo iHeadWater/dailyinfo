@@ -571,7 +571,7 @@ def _source_url(source_name: str) -> str:
 )
 @click.option(
     "--container",
-    default="dailyinfo_freshrss",
+    default="dailyinfo-freshrss",
     show_default=True,
     help="FreshRSS container name for --refresh.",
 )

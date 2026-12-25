@@ -2588,6 +2588,73 @@ PROBES: tuple[Probe, ...] = (
             "::test_alias_only_record_without_a_real_forum_fails"
         ),
     ),
+    Probe(
+        label="freshrss default container matches compose name",
+        path="scripts/freshrss_cache.py",
+        old='DEFAULT_FRESHRSS_CONTAINER = "dailyinfo-freshrss"',
+        new='DEFAULT_FRESHRSS_CONTAINER = "dailyinfo_freshrss"',
+        test=(
+            "tests/test_freshrss_cache.py"
+            "::test_default_freshrss_container_name_matches_compose"
+        ),
+    ),
+    Probe(
+        label="freshrss cache token matching keeps query strings",
+        path="scripts/freshrss_cache.py",
+        old='        tokens.append(f"{parsed.netloc}{parsed.path}?{parsed.query}")',
+        new='        tokens.append(f"{parsed.netloc}{parsed.path}")',
+        test=(
+            "tests/test_freshrss_cache.py"
+            "::test_find_cache_files_for_url_keeps_query_string_distinct"
+        ),
+    ),
+    Probe(
+        label="freshrss cache token matching checks leading boundary",
+        path="scripts/freshrss_cache.py",
+        old=(
+            "            leading_ok = index == 0 or data[index - 1] not in _LEADING_BOUNDARY_CHARS"
+        ),
+        new="            leading_ok = True",
+        test=(
+            "tests/test_freshrss_cache.py"
+            "::test_find_cache_files_for_url_does_not_match_hess_host_prefixes"
+        ),
+    ),
+    Probe(
+        label="freshrss spc inspection flags oversized ttl",
+        path="scripts/freshrss_cache.py",
+        old="                ttl_seconds is not None and ttl_seconds > max_cache_seconds",
+        new="                False",
+        test="tests/test_freshrss_cache.py::test_inspect_spc_cache_oversized_ttl",
+    ),
+    Probe(
+        label="pipeline heals empty rss caches on zero items",
+        path="scripts/run_pipelines.py",
+        old=(
+            "            healed = _maybe_heal_rss_cache(ds)\n"
+            "            zero_days = record_zero_result(STATE_DIR, name, DATE)\n"
+            "            if zero_days >= 2 and not healed:\n"
+            "                log(\n"
+            '                    f"  [WARN] {name}: {zero_days} consecutive days with 0 articles — "\n'
+            '                    "FreshRSS cache may be stuck — "\n'
+            '                    "run: dailyinfo cache-clear --refresh"\n'
+            "                )"
+        ),
+        new=(
+            "            healed = False\n"
+            "            zero_days = record_zero_result(STATE_DIR, name, DATE)\n"
+            "            if zero_days >= 2 and not healed:\n"
+            "                log(\n"
+            '                    f"  [WARN] {name}: {zero_days} consecutive days with 0 articles — "\n'
+            '                    "FreshRSS cache may be stuck — "\n'
+            '                    "run: dailyinfo cache-clear --refresh"\n'
+            "                )"
+        ),
+        test=(
+            "tests/test_run_pipelines.py"
+            "::test_publication_empty_rss_heals_empty_spc_cache"
+        ),
+    ),
 )
 
 
