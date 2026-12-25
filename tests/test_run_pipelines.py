@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+import sqlite3
 import time
 from datetime import datetime
 
@@ -2334,3 +2336,226 @@ def test_pipeline_registry_includes_funding():
 
     assert rp.DEFAULT_PIPELINES == (1, 2, 3, 4, 5, 6, 7)
     assert rp.pipeline_registry()[7] is rp.run_pipeline_funding
+
+
+_ARXIV_FEED = "https://rss.arxiv.org/rss/cs.AI"
+_SPC_MTIME = 1_700_000_000.0
+
+
+def _arxiv_rss_source(rss_db):
+    from datasource import RSSDataSource
+
+    return RSSDataSource(
+        {
+            "name": "arxiv_cs_ai",
+            "display_name": "arXiv CS.AI",
+            "type": "rss",
+            "category": "arxiv",
+            "url": _ARXIV_FEED,
+        },
+        {},
+        db=rss_db,
+    )
+
+
+def _write_feed_cache(
+    cache_dir,
+    *,
+    stem: str,
+    url: str = _ARXIV_FEED,
+    item: bool = False,
+    ttl_seconds: int = 3600,
+):
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    spc = cache_dir / f"{stem}.spc"
+    html = cache_dir / f"{stem}.html"
+    parts = [url]
+    if item:
+        parts.append('s:4:"item";')
+    expiration = int(_SPC_MTIME) + ttl_seconds
+    parts.append(f's:21:"cache_expiration_time";i:{expiration};')
+    spc.write_text(" ".join(parts), encoding="utf-8")
+    html.write_text("<rss>cached</rss>", encoding="utf-8")
+    os.utime(spc, (_SPC_MTIME, _SPC_MTIME))
+    return spc, html
+
+
+def test_publication_empty_rss_heals_empty_spc_cache(rss_db, monkeypatch):
+    import run_pipelines as rp
+    from paths import FRESHRSS_DATA, STATE_DIR
+    from publication import PublicationRunCollector
+
+    ds = _arxiv_rss_source(rss_db)
+    monkeypatch.setattr(ds, "fetch", lambda: [])
+    committed = []
+    monkeypatch.setattr(ds, "commit_seen", lambda items: committed.append(list(items)))
+    logs = []
+    monkeypatch.setattr(rp, "log", lambda msg: logs.append(msg))
+    spc, html = _write_feed_cache(FRESHRSS_DATA / "cache", stem="empty")
+
+    rp._process_regular_source_publication(
+        ds,
+        ds.config,
+        "deepseek-v4-flash",
+        {"one_line_summary": "summarize {article_list}"},
+        "one_line_summary",
+        PublicationRunCollector("arxiv"),
+    )
+
+    assert not spc.exists()
+    assert not html.exists()
+    assert any("[WARN]" in msg and "cleared" in msg for msg in logs)
+    assert committed == []
+    assert not (STATE_DIR / "arxiv_cs_ai_seen.json").exists()
+
+
+def test_publication_empty_rss_heals_oversized_ttl_cache(rss_db, monkeypatch):
+    import run_pipelines as rp
+    from paths import FRESHRSS_DATA
+    from publication import PublicationRunCollector
+
+    ds = _arxiv_rss_source(rss_db)
+    monkeypatch.setattr(ds, "fetch", lambda: [])
+    committed = []
+    monkeypatch.setattr(ds, "commit_seen", lambda items: committed.append(list(items)))
+    logs = []
+    monkeypatch.setattr(rp, "log", lambda msg: logs.append(msg))
+    spc, html = _write_feed_cache(
+        FRESHRSS_DATA / "cache", stem="oversized", item=True, ttl_seconds=86397
+    )
+
+    rp._process_regular_source_publication(
+        ds,
+        ds.config,
+        "deepseek-v4-flash",
+        {"one_line_summary": "summarize {article_list}"},
+        "one_line_summary",
+        PublicationRunCollector("arxiv"),
+    )
+
+    assert not spc.exists()
+    assert not html.exists()
+    assert any("[WARN]" in msg and "cleared" in msg for msg in logs)
+    assert committed == []
+
+
+def test_publication_empty_rss_keeps_healthy_weekend_cache(rss_db, monkeypatch):
+    import run_pipelines as rp
+    from paths import FRESHRSS_DATA
+    from publication import PublicationRunCollector
+
+    ds = _arxiv_rss_source(rss_db)
+    monkeypatch.setattr(ds, "fetch", lambda: [])
+    monkeypatch.setattr(rp, "log", lambda *_: None)
+    spc, html = _write_feed_cache(
+        FRESHRSS_DATA / "cache", stem="healthy", item=True, ttl_seconds=3600
+    )
+
+    rp._process_regular_source_publication(
+        ds,
+        ds.config,
+        "deepseek-v4-flash",
+        {"one_line_summary": "summarize {article_list}"},
+        "one_line_summary",
+        PublicationRunCollector("arxiv"),
+    )
+
+    assert spc.exists()
+    assert html.exists()
+
+
+def test_legacy_empty_rss_heals_empty_spc_cache(rss_db, monkeypatch):
+    import run_pipelines as rp
+    from paths import FRESHRSS_DATA
+
+    monkeypatch.setattr(rp, "PUBLICATION_INTEGRATION", False)
+    ds = _arxiv_rss_source(rss_db)
+    monkeypatch.setattr(ds, "fetch", lambda: [])
+    logs = []
+    monkeypatch.setattr(rp, "log", lambda msg: logs.append(msg))
+    spc, html = _write_feed_cache(FRESHRSS_DATA / "cache", stem="legacy-empty")
+
+    rp._process_regular_source(
+        ds,
+        ds.config,
+        "deepseek-v4-flash",
+        {"one_line_summary": "summarize {article_list}"},
+        "one_line_summary",
+    )
+
+    assert not spc.exists()
+    assert not html.exists()
+    assert any("[WARN]" in msg and "cleared" in msg for msg in logs)
+
+
+def test_category_pipeline_warns_on_oversized_cache_duration_max(tmp_path, monkeypatch):
+    import run_pipelines as rp
+    from paths import FRESHRSS_DATA
+
+    config_path = FRESHRSS_DATA / "config.php"
+    config_path.parent.mkdir(parents=True, exist_ok=True)
+    original = "        'cache_duration_max' => 86400,\n"
+    config_path.write_text(original, encoding="utf-8")
+
+    db_path = tmp_path / "freshrss.sqlite"
+    conn = sqlite3.connect(db_path)
+    conn.execute("CREATE TABLE feed (id INTEGER PRIMARY KEY, url TEXT)")
+    conn.execute(
+        "CREATE TABLE entry ("
+        " id INTEGER PRIMARY KEY AUTOINCREMENT,"
+        " id_feed INTEGER, title TEXT, link TEXT, content TEXT, date INTEGER,"
+        " lastSeen INTEGER)"
+    )
+    conn.commit()
+    conn.close()
+
+    logs = []
+    monkeypatch.setattr(rp, "FRESHRSS_DB", str(db_path))
+    monkeypatch.setattr(rp, "FRESHRSS_DATA", FRESHRSS_DATA)
+    monkeypatch.setattr(rp, "_load_sources", lambda: ({"sources": []}, {}, {}))
+    monkeypatch.setattr(rp, "log", lambda msg: logs.append(msg))
+
+    rp._run_category_pipeline("arxiv")
+
+    assert any(
+        "[WARN]" in msg and "cache_duration_max" in msg and "3600" in msg
+        for msg in logs
+    )
+    assert config_path.read_text(encoding="utf-8") == original
+
+
+def test_heal_rss_cache_warn_names_only_deleted_files(rss_db, monkeypatch):
+    from pathlib import Path
+
+    import run_pipelines as rp
+    from paths import FRESHRSS_DATA
+    from publication import PublicationRunCollector
+
+    ds = _arxiv_rss_source(rss_db)
+    monkeypatch.setattr(ds, "fetch", lambda: [])
+    logs = []
+    monkeypatch.setattr(rp, "log", lambda msg: logs.append(msg))
+    spc, html = _write_feed_cache(FRESHRSS_DATA / "cache", stem="partial")
+    original_unlink = Path.unlink
+
+    def selective_unlink(self, *args, **kwargs):
+        if self == html:
+            raise OSError("simulated undeletable cache file")
+        return original_unlink(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "unlink", selective_unlink)
+
+    rp._process_regular_source_publication(
+        ds,
+        ds.config,
+        "deepseek-v4-flash",
+        {"one_line_summary": "summarize {article_list}"},
+        "one_line_summary",
+        PublicationRunCollector("arxiv"),
+    )
+
+    warn = next(msg for msg in logs if "[WARN]" in msg and "cleared" in msg)
+    assert not spc.exists()
+    assert html.exists()
+    assert spc.name in warn
+    assert html.name not in warn

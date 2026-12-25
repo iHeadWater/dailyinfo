@@ -28,6 +28,36 @@ mkdir -p \
     "$root/conference/stats" \
     "$secrets"
 
+config="$root/freshrss/data/config.php"
+if [ -f "$config" ] && command -v python3 >/dev/null 2>&1; then
+    python3 -c 'import os,re,stat,sys,tempfile
+path = sys.argv[1]
+try:
+    with open(path, encoding="utf-8") as fh:
+        text = fh.read()
+except OSError:
+    raise SystemExit(0)
+pattern = re.compile(r"""[\x27"]cache_duration_max[\x27"]\s*=>\s*(\d+)""")
+matches = list(pattern.finditer(text))
+if len(matches) != 1 or int(matches[0].group(1)) <= 3600:
+    raise SystemExit(0)
+match = matches[0]
+new_text = text[:match.start(1)] + "3600" + text[match.end(1):]
+directory = os.path.dirname(path) or "."
+fd, tmp = tempfile.mkstemp(dir=directory, prefix=".config.php.", suffix=".tmp")
+try:
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        fh.write(new_text)
+    os.chmod(tmp, stat.S_IMODE(os.stat(path).st_mode))
+    os.replace(tmp, path)
+except BaseException:
+    try:
+        os.unlink(tmp)
+    except OSError:
+        pass
+    raise' "$config" || echo "WARN: could not converge FreshRSS cache_duration_max in $config" >&2
+fi
+
 if [ "$(uname -s)" = "Darwin" ]; then
     echo "macOS: Docker Desktop maps ownership; skipping chown/chgrp."
     echo "Prepared $root and $secrets."

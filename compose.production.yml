@@ -6,7 +6,7 @@ services:
     restart: unless-stopped
     environment:
       TZ: Asia/Shanghai
-      CRON_MIN: "${FRESHRSS_CRON_MIN:-*/15}"
+      CRON_MIN: "${FRESHRSS_CRON_MIN:-7,22,37,52}"
       ENABLE_ACCESS_LOG: "0"
       # Funding feeds live on the compose network (http://rsshub:1200/...).
       # FreshRSS 1.30 SSRF guard rejects private hosts unless allowlisted

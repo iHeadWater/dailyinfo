@@ -8,8 +8,11 @@ into arguments to supercronic.
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
+import platform
 import stat
+import subprocess
 
 import pytest
 import yaml
@@ -86,7 +89,7 @@ def test_freshrss_refresh_and_install_settings_are_env_controlled(
 ) -> None:
     env = production["services"]["freshrss"]["environment"]
 
-    assert env["CRON_MIN"] == "${FRESHRSS_CRON_MIN:-*/15}"
+    assert env["CRON_MIN"] == "${FRESHRSS_CRON_MIN:-7,22,37,52}"
     assert "${FRESHRSS_LANGUAGE:-zh-cn}" in env["FRESHRSS_INSTALL"]
     assert "${FRESHRSS_BASE_URL:-http://localhost}" in env["FRESHRSS_INSTALL"]
 
@@ -196,6 +199,47 @@ def test_python_sources_are_readable_by_container_users() -> None:
         if stat.S_IMODE(path.stat().st_mode) & 0o444 != 0o444
     )
     assert not unreadable
+
+
+def test_bootstrap_converges_freshrss_cache_duration_max(tmp_path) -> None:
+    path = REPO_ROOT / "deploy" / "bootstrap.sh"
+    text = path.read_text(encoding="utf-8")
+
+    assert "cache_duration_max" in text
+    assert "3600" in text
+
+    if platform.system() != "Darwin":
+        pytest.skip("bootstrap.sh chown steps require root off macOS")
+
+    data_root = tmp_path / "data"
+    secrets = tmp_path / "secrets"
+    config = data_root / "freshrss" / "data" / "config.php"
+    config.parent.mkdir(parents=True)
+    config.write_text(
+        "<?php\nreturn array(\n"
+        "    'limits' => array(\n"
+        "        'cache_duration_max' => 86400,\n"
+        "    ),\n"
+        ");\n",
+        encoding="utf-8",
+    )
+
+    env = os.environ.copy()
+    env["DAILYINFO_DATA_ROOT"] = str(data_root)
+    env["DAILYINFO_MCP_SECRETS_DIR"] = str(secrets)
+    result = subprocess.run(
+        ["sh", str(path)],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert "skipping chown" in result.stdout
+    rewritten = config.read_text(encoding="utf-8")
+    assert "3600" in rewritten
+    assert "86400" not in rewritten
 
 
 def test_bootstrap_script_prepares_the_bind_mounts() -> None:

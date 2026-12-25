@@ -173,7 +173,7 @@ docker compose exec scheduler python -m scripts.scheduler healthcheck
 | `FRESHRSS_PASSWORD` | FreshRSS initial password |
 | `FRESHRSS_BIND_ADDRESS` / `FRESHRSS_PORT` | Production FreshRSS Web UI bind address/port (default `127.0.0.1:8081`) |
 | `FRESHRSS_IMAGE` | FreshRSS image (default `freshrss/freshrss:1.30.4`) |
-| `FRESHRSS_CRON_MIN` | In-container RSS refresh interval (default `*/15`) |
+| `FRESHRSS_CRON_MIN` | In-container RSS refresh interval (default `7,22,37,52`, staggered off `:00`); FreshRSS `limits.cache_duration_max` is kept at `3600` |
 | `FRESHRSS_LANGUAGE` / `FRESHRSS_BASE_URL` | FreshRSS install language/base URL for a new data directory |
 | `DAILYINFO_DATA_ROOT` | Override default data root |
 | `DAILYINFO_WEB_REPO` | Required local `dailyinfo-web` checkout for Web publishing |

@@ -508,6 +508,13 @@ class TestCleanCacheCommand:
         assert "1 error(s)" in result.output
 
 
+def test_cache_clear_container_defaults_to_dailyinfo_freshrss(cli_mod):
+    command = cli_mod.cli.commands["cache-clear"]
+    container = next(param for param in command.params if param.name == "container")
+
+    assert container.default == "dailyinfo-freshrss"
+
+
 def test_cache_clear_defaults_to_arxiv_source(cli_mod):
     from paths import FRESHRSS_DATA
 
@@ -569,7 +576,7 @@ def test_cache_clear_refresh_runs_actualize_script(cli_mod, monkeypatch):
         [
             "docker",
             "exec",
-            "dailyinfo_freshrss",
+            "dailyinfo-freshrss",
             "php",
             "/var/www/FreshRSS/app/actualize_script.php",
         ]
